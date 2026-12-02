@@ -8317,8 +8317,8 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
       : `/order.html?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`;
 
     const payload = JSON.stringify({
-      title: notification.title || 'iUBee 跑腿',
-      body: notification.message || '你有一則新的 iUBee 通知。',
+      title: notification.title || 'UBee 跑腿',
+      body: notification.message || '你有一則新的 UBee 通知。',
       type: 'UBEE_CUSTOMER_INBOX',
       category: notification.category || '系統公告',
       notificationId,
@@ -8326,8 +8326,8 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
       tag: `ubee-customer-inbox-${notificationId}`,
       url: deepLink,
       deepLink,
-      icon: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
-      badge: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
+      icon: '/ubee-customer-icon-192.png',
+      badge: '/ubee-customer-icon-192.png',
     });
 
     let sent = 0;
@@ -10933,9 +10933,11 @@ function getRiderPendingPreviewRegion(order = {}) {
       ? inferTaiwanRegion(pickupAddress)
       : { city:'', district:'', fullDistrict:'' };
 
-  // Task Pool HF1: 派單端與騎士任務預覽共用相同的縣市判定。
-  // 本次只統一顯示資料，資格／縣市 Hard Lock 仍由後端驗證。
-  const pickupCity = getOrderDispatchServiceCity(order);
+  const pickupCity = normalizeTaiwanCityName(
+    order.pickupCity ||
+    inferred.city ||
+    ''
+  );
 
   const pickupDistrict = normalizeTaiwanRegionText(
     order.pickupDistrict ||
@@ -21845,173 +21847,13 @@ app.get('/api/dispatch/orders/:orderId/events', async (req, res) => {
 });
 
 // ============================================================
-// iUBee Customer App Download | single active iPhone Web Clip profile route
+// UBee Smart App Download V1.2 | LINE Rich Menu profile download fallback
 // This change is limited to the /download-app route.
 // iOS: show an instruction page. The primary link requests an external
 //      browser via LINE's openExternalBrowser=1 query parameter.
 //      On external entry, ?download=1 redirects to the existing profile.
 // Android/other: preserve existing installation-center routing.
 // ============================================================
-// ============================================================
-// iUBee Customer Web Clip download | active endpoint
-// Scope: only the /profiles/iUBee-Customer.mobileconfig HTTP route.
-// Inline the same validated profile bytes to make profile delivery
-// independent of public/profiles upload placement on Render.
-// Do not rename legacy route IDs, caches, order APIs, or finance keys.
-// ============================================================
-const IUBEE_CUSTOMER_WEBCLIP_HF31 = Buffer.from(
-  'PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPCFET0NUWVBFIHBsaXN0IFBVQkxJQyAiLS8vQXBwbGUvL0RURCBQ' +
-  'TElTVCAxLjAvL0VOIiAiaHR0cDovL3d3dy5hcHBsZS5jb20vRFREcy9Qcm9wZXJ0eUxpc3QtMS4wLmR0ZCI+CjxwbGlzdCB2ZXJzaW9u' +
-  'PSIxLjAiPgo8ZGljdD4KCTxrZXk+UGF5bG9hZFR5cGU8L2tleT4KCTxzdHJpbmc+Q29uZmlndXJhdGlvbjwvc3RyaW5nPgoJPGtleT5Q' +
-  'YXlsb2FkVmVyc2lvbjwva2V5PgoJPGludGVnZXI+MTwvaW50ZWdlcj4KCTxrZXk+UGF5bG9hZElkZW50aWZpZXI8L2tleT4KCTxzdHJp' +
-  'bmc+dHcuaXViZWUuY3VzdG9tZXIuaW5zdGFsbC5icmFuZGhmMjwvc3RyaW5nPgoJPGtleT5QYXlsb2FkVVVJRDwva2V5PgoJPHN0cmlu' +
-  'Zz4xNWYwMjIzNC02NTI5LTU3NDMtODJlMS01ZDdiNThkMjM3ODE8L3N0cmluZz4KCTxrZXk+UGF5bG9hZERpc3BsYXlOYW1lPC9rZXk+' +
-  'Cgk8c3RyaW5nPmlVQmVlIOi3keiFv++9nOWuieijneWcluekujwvc3RyaW5nPgoJPGtleT5QYXlsb2FkRGVzY3JpcHRpb248L2tleT4K' +
-  'CTxzdHJpbmc+5YOF5a6J6KOdIGlVQmVlIOi3keiFv+e2suermeaNt+W+keOAgjwvc3RyaW5nPgoJPGtleT5QYXlsb2FkT3JnYW5pemF0' +
-  'aW9uPC9rZXk+Cgk8c3RyaW5nPmlVQmVlIOi3keiFvzwvc3RyaW5nPgoJPGtleT5QYXlsb2FkUmVtb3ZhbERpc2FsbG93ZWQ8L2tleT4K' +
-  'CTxmYWxzZS8+Cgk8a2V5PlBheWxvYWRDb250ZW50PC9rZXk+Cgk8YXJyYXk+CgkJPGRpY3Q+CgkJCTxrZXk+UGF5bG9hZFR5cGU8L2tl' +
-  'eT4KCQkJPHN0cmluZz5jb20uYXBwbGUud2ViQ2xpcC5tYW5hZ2VkPC9zdHJpbmc+CgkJCTxrZXk+UGF5bG9hZFZlcnNpb248L2tleT4K' +
-  'CQkJPGludGVnZXI+MTwvaW50ZWdlcj4KCQkJPGtleT5QYXlsb2FkSWRlbnRpZmllcjwva2V5PgoJCQk8c3RyaW5nPnR3Lml1YmVlLmN1' +
-  'c3RvbWVyLndlYmNsaXAuYnJhbmRoZjI8L3N0cmluZz4KCQkJPGtleT5QYXlsb2FkVVVJRDwva2V5PgoJCQk8c3RyaW5nPmFkOTM3ZmVm' +
-  'LWNkZTMtNWRlZC04NjkxLTI5NTkwYjFiZmQ5ZDwvc3RyaW5nPgoJCQk8a2V5PlBheWxvYWREaXNwbGF5TmFtZTwva2V5PgoJCQk8c3Ry' +
-  'aW5nPmlVQmVlIOi3keiFvzwvc3RyaW5nPgoJCQk8a2V5PkxhYmVsPC9rZXk+CgkJCTxzdHJpbmc+aVVCZWUg6LeR6IW/PC9zdHJpbmc+' +
-  'CgkJCTxrZXk+VVJMPC9rZXk+CgkJCTxzdHJpbmc+aHR0cHM6Ly91YmVlLWxpbmUtYm90LTItemV6dy5vbnJlbmRlci5jb20vb3JkZXIu' +
-  'aHRtbDwvc3RyaW5nPgoJCQk8a2V5PklzUmVtb3ZhYmxlPC9rZXk+CgkJCTx0cnVlLz4KCQkJPGtleT5GdWxsU2NyZWVuPC9rZXk+CgkJ' +
-  'CTx0cnVlLz4KCQkJPGtleT5QcmVjb21wb3NlZDwva2V5PgoJCQk8dHJ1ZS8+CgkJCTxrZXk+SWNvbjwva2V5PgoJCQk8ZGF0YT4KCQkJ' +
-  'aVZCT1J3MEtHZ29BQUFBTlNVaEVVZ0FBQUxRQUFBQzBDQUlBQUFDeXI1RmxBQUFaQjBsRQoJCQlRVlI0MnUyY2VYUlYxYm5BdjczUHVW' +
-  'TkNMcVJBUXVDMXhSSVJFQkdXS0VNZ0NHaVpaRExnCgkJCTB4QUdvZURTcDVZNkFHMlhmUTYwQkJlVkxsWnJkWFZZQld3RmJQRUJCZEhY' +
-  'S0dnTWtvUWgKCQkJREluQkpJRHlURXJJQ0JudVBlZnMvZjc0YmpZbmQ4b05SaGF0Mys4UHVMbjNuSDNPM3Z2YgoJCQkzLzZtY3dBSWdp' +
-  'QUlnaUFJZ2lBSWdpQUlnaUFJZ2lBSWdpQUlnaUFJZ2lBSWdpQUlnaUFJCgkJCWdpQUlnaUFJZ2lBSWdpQUlnaUFJZ2lBSWdpQUlnaUFJ' +
-  'Z2lBSWdpQUlnaUFJZ2lBSWdpQUkKCQkJZ2lBSWdpQUlnaUFJZ2lBSWdpQUlnaUFJZ2lBSWdpQUlnaUFJZ2lBSTRuckFydVVjRmpoVAoJ' +
-  'CQlBa2hKWTBpMGlZV210ZnRHMHdLeVF2ejdvWFZLTXFRRUtjSHQwbnYzMUhza2FFS0N6eWNCCgkJCWdITlNJZC9nYllVekpxVHNrZUI0' +
-  'WmxuYzNMdGx2NTZtdzhtL3JCSDdQOUt5ZisvL3Yyb2YKCQkJWnlCczhzRTVaNUZWaXBSU0NCR2JSRExPZVpRRGhCQ3lUVENqWHpTV2Ey' +
-  'RlQ5amFKamlTRAoJCQlBMlBRdjUvcnlKN2U4cnhMSG1HeWtNc2ptc3dIV2FLVnZwczg5Slo0QU9DY2RXb21idXd1CgkJCWMwM1QyRGQ3' +
-  'eTJTeFRTUndwdTE3N1Z2Zm45VG92MmpwbWdUR0dBUExFb1lQUEwyMG90UGUKCQkJdE1YMXpUNkJwcW9RNHNrbm43eHQ2RzErdzg5WnUz' +
-  'VXZwSEE2bkNXZmxtemN1QkZWU0pUcAoJCQlFVUtrcHFhdVdyVktDTUdBU1pCMjNXTlpsdHZ0L3QzdmZuZjQ4R0ZkMTAzVG5EbHo1cXha' +
-  'CgkJCXMveCt2NloxWXJ0VTJxS3hzZkhMTDc4c0xTMHRLU241NG9zdlVJSVpZekVxdVcra1ZhSUIKCQkJQU53enBwczhFVzhjNHJMUUlR' +
-  'dDBrYS9KQXQwNnpLM0QzUGN4a3lkYzg2ZDRBSmhENTdnTAoJCQk1T1hseWNnY1Bud1lwei9xZFRVQVNFOVBsMUZadkhneEFMamRiZ0RZ' +
-  'c0dHRDdBcnE2dXIyCgkJCTdObVRrWkdCOTlBcFVmdTMyakZpMUMzVEpqcWt3NUJ3MWZLVVV1TENBc1lsTjZhbE9RRkEKCQkJTGU3R3hr' +
-  'YlRORnRiVzgzMitIdyswelFiR2hxaXF3MEZubVdFQXh0dmJXMVZCN2UwdE5ndgoJCQlxbzRNKzZmOVM4dXk4TE5wbXBabDllalI0Nzc3' +
-  'N3Z2clgvK2FtNXM3YnR3NHk3SyttZktoCgkJCXgzaGN6M2lMQmNJYUxNUldCY2ExcE9RNGdFWXBybTRLdXE2SFhYYTZydU9YeWdDTWJw' +
-  'cm8KCQkJdWk2RUNOMys4YWVnNzNWZGwxTGlwV00zS3JFUmRid1FBcmVTMGFOSHYvLysrOHVYTDkrOAoJCQllYk9tYVpabGtlWUlRMTE5' +
-  'RkFPZVNRN1ZkUzM0OFRwYm8xK0h6Y2dZMHpSTjB6VFRORFZOCgkJCSs5T2YvalJuN3B4dm9QN29XRGh3dHQvNW1ESGhBQkJxK0JSU0Np' +
-  'YTFmUWY5QU1DNWRnMHIKCQkJOWRva0FMOE1iU3E2Q3gyRS9YdDd2NVRkZ3orOS90dlhVMUpTaEJEUjdTVDdQYUFUamw0UAoJCQlmdWhh' +
-  'T2JhM2o1Zm84blhTY1ZjdEN4aUQvLzJrZWMrSGNZNFVsOTh2TFl0aE5Fd0lNUHpTCgkJCTBadC9jTWk5TzhmUHVXWlpOMjU0UUkybUha' +
-  'eEZ5N0lpdVNTY2M5TTBrNUtUbGk5ZkxxV00KCQkJTGh4SzVhQkk0ZmFFaldQc0JIZmJHQ1VzMHYzZ1ptcHZIeStCOG8wM2NGMXREaWF0' +
-  'SC96MwoJCQk1YmNTdXFXUHVneE5Ka2dHSUJoblBGRS9VcFR3OEhPWGZZYkptWVpXYXRDeWp1UTl4bUp6CgkJCTJJM2ZEcFdLMGlLcS9h' +
-  'dW5BMnR0YWEydHEyMW5TZ013eHJ4ZWIxeGNIQUNvalNQb3Jqam4KCQkJVXNvNWMrWmtaMmNiaGhIMnRsSHljSjd3bEw1OSt5WWxKYm5k' +
-  'YnNhWUJGbGZWMy9od29YRwoJCQl4a2FVUXJ4UXA2SnRtcWFKTmdBZ0tTbXBUNTgrY1hGeHFEYWFtcG9xS3lzckt5dVZZWVRICgkJCTJ3' +
-  'ZjhheEVPS1lGcDdPSWwzL2QvWUQyNU1IN0JUUDRmZlJtQStPSTh2TGtQZnZ2bTVjdE4KCQkJRnRPWXNLd1l0NHd1akQrR0NrZllLS3Ft' +
-  'YVRudjV5eGF1RWpUdGFDckp5WW1qaDA3ZHMyYQoJCQlOWU1HRFFxN2NlQTNxYW1wMy9uT2Q4ckt5bEJXZ3FZTnhTSWhJZUdlZSs2Wk5t' +
-  'M2F5SkVqCgkJCSsvZnY3L1Y2bGJTMXRyWmV2SGl4cEtUa3dJRURlL2Z1UFhYcWxKcS9Ea2NEcjJoWkZtTXMKCQkJTFMxdHhvd1o0OUxH' +
-  'RGJ4bFlHSmlvc1Bod0Y0TElXcHJhOHZMeS9QejgvZnUzZnZCQngvNAoJCQkvZjRnRWJrdUhvN1QwYmV2czIrS3krbHdYZzJUb1J2REFr' +
-  'UDUzbnZ2U1NsTjAxVGFEekVNCgkJCVEwcVprNU1UWTV3akxTME54MFdFZ0kxblpXVUJnTXZsQW9DMWE5ZEtLZjErdjFMakNCNjUKCQkJ' +
-  'YytmT0tKZnIzYnYzc1dQSFZMTkIxN0lzUzFnaUxTMHQxUC9DUCtQajQ1OTk5dG5TMGxLNwoJCQlRUk00MTdSTXc3Ui8zOXpjdkdQSGpq' +
-  'dnZ2Tk11ZkJGSFd3OHM0Tm16Wng4OGNERElackx2CgkJCVdYWUtDd3VYTGwyS0xhc1d2clpRbU00OWJrZDhuQ3N4d2VQeE9KaXVjVjJQ' +
-  'OXpoN0pMamkKCQkJUFk0NGowUFhPVEFOZUVCZHYvdnV1MUpLd3pDQ1JobUY0LzMzMysvUTBmanF3aEYwMGQyNwoJCQlkNlAzcTB3TlpU' +
-  'WmlERzN1M0xsaEJScUZRMHFabnA0ZUpCejRlZkxreVNkT25GQ0NxT0lsCgkJCVFTMVlsbVVZQnQ2ZWxOTHY4MmRuWnp1ZHppanlnZTNm' +
-  'ZE5OTnUzYnRVdEtBallkdDN6Uk4KCQkJdjkrUFhaQlNIamh3WU1pUUlTZ2Zka083eTdZVmpZTWxZTmJraEplZjVsYUw0QUNtcVFPVAoJ' +
-  'CQlqREVwZ1VrR0FJN3VycWZYK1hibE5PcWNXemRxeWdxVmM1Q2ZnanJmNy9jenhrcExTMzArCgkJCW44dmxDdEx6YUVqNmZMNUxseTda' +
-  'OTBUY1RWYXVYUG5MWC82U2MyNFlCaHE1VWJZL3RjdWcKCQkJazd4NjllcTc3cnhyL2dQemEycHFRazBaYkg5OCt2anQyN2FucEtTWXBp' +
-  'bUVVRkdpVUFOTwoJCQltVDRZOGhkQ1RKZ3dJVGMzTnlzcmE5KytmZGV3djhTZ2NCZ0FRTThlTXZYbUpxZzNnYU1OCgkJCXdnQUFMQUVT' +
-  'UUFMMDlDYjIwTkQ1RVFEWFV6cGlkR0x0MGR1dzVpUmp6TzEyWXd3dGFKNVEKCQkJbUw3NDRvdno1OCtyMHpHYnMzcjE2dXpzYkZ5eW9k' +
-  'cmJMb1Yyb1VFRmhrSTVjZExFdlh2MwoJCQlUcDA2dGFHaHdYNWRORzhuVHB5NGUvZnVidDI2R1lhaHhDTDAzbFFYN1BZN3hta1NFeE4z' +
-  'CgkJCTd0eVprWkd4ZCsvZXpzYnhZZzJmTThGRkt6TmF1ZkJwd3E4Skh4YytMZ3pkTW5YRDRLSVoKCQkJcENrQndMcU9kUjFCTGtuSEFU' +
-  'RVpDTTdxSWFDck1uLytmQncrTmZwdGdSekpHTnUzYjE5VAoJCQlVeE82cVNnWldWbFoyZG5acG1uaVRBU1p3R2piYW0zZ0pZSzhHNmZU' +
-  'YVJqR3FGR2pObS9lCgkJCWJHOEVrNDREQmd6WXRtMWJ0MjdkbE9UWnd6QVlOYmJIT1ZBeDJBY0J1K055dWJadTNUcG8KCQkJMENETHNq' +
-  'cmxSY2Q2S05NWTU4Q1pZRndBbDR3Qlo4QTVhQnc0Qjg2bEROaWpjSjJUM1BabAoJCQlGRjF0NG1hTS93WUJBTXVYTDErNWNxVWFQaVVX' +
-  'S0JuTnpjMnZ2dm9xZm9ram5wcWErcHZmCgkJCS9BWjNuQ0NoUk9kSTA3UkwxWmVPSGoyYWw1ZFhWbGFtOGdCQjRUaUh3MkVZeHF4WnM1' +
-  'WXYKCQkJWDQ1N0RiYm1jRGorK01jL0ppVWw0WmVoanIybWFhMnRyYWRPbmNyTHl6dDkrblJyYXl1ZQoJCQlHK3FIby81NDlkVlhPeHRm' +
-  'aWRXT2xiYi9KVEJnVndQbFVtSitKZWpJR3l2OGhiN29ZNDg5CgkJCWhsdXZVdXlNc1g3OStrMmNPUEdPTys1UW9oQWtiWnFtclZtOXBy' +
-  'UzBGTVVDYlpkMTY5WjUKCQkJdmQ3UXRZaVNVVkpTOHZPZi96d25KNmU2dWhwZDNLRkRoejd4eEJNUFBmUlE2Q2w0U3krOAoJCQk4TUx1' +
-  'M2J1cnFxcDBYVGNNWTlteVplbnA2YmliaEVxR3orZGJ2Mzc5dG0zYktpb3FmRDZmCgkJCTIrM3VmMVAvekljeVY2MWE1WEs1Z2xKUnVM' +
-  'OU1uRGh4enB3NU8zZnU3TW9ra2E0QkFEenkKCQkJbjRteTFPMC9ySXNqRG5GRXR3cTVWY2hGZ1NZTGRPTVRUWllrTEp6WkhRQTBqZGxk' +
-  'MmEvVgoJCQlXOEdtRml4WTBLRzNFdGJaQ3lMSXY3RC85T01mLzFqZEQvNDdmdng0dERQVWtYWUhhdi8rCgkJCS9ZbUppV0UzdTlXclY0' +
-  'ZGVTL1hscHovOUtWb3pYcSszckt3TUd3eDFtcXFxcXNhTkd4ZTIKCQkJL2J2dnZydW1waWJVbDhHSk9IVG9VR2lxc2d0eUs1YVV3SUFE' +
-  'TUFsTU1pNDVsNHlCYU11MgoJCQltR2p1M2NpRlU4cmZVNmh0QlZlemZkU2tsRDZmcjdDd2NNYU1HZXZXcmROMTNiN2FIbm5rCgkJCUVi' +
-  'WEgyOXZubko4OWV6WXpNN091cms2RnAzQ3Q2N3J1ZERyWHIxLy81cHR2aHE1ZDNBNHkKCQkJSDhxTWo0ODNUWFAyN05rREJnd0lheUtZ' +
-  'cHJsMDZkTGMzRnlYeTRYM2pPMmpCWFBnd0lHbgoJCQlubnFLY3k1RnNPTWpwUncxYXRUWXNXTTdUQUowMnVZUVV0aHNUV0d6VmhtQUJD' +
-  'YVVYTnl3CgkJCThxRVNId3Bsa0lZZHJMZmVlbXZ5NU1ub0JObzlpT1RrNUNsVHBvUkd3M0NTZnZXclg5WFYKCQkJMVhrOEhpbWx1Z1Jh' +
-  'QTR3eGg4UHh5aXV2aEpvUnVGVU5Hanpvamp2dUFJQjVHZk5DWFNxVQoJCQlsYi8vL2UvdnZQT094K05SQmkrMmo4THFjcmwyN05oUlhG' +
-  'eXM2Y0dPS3daWXAwNmQybUhZCgkJCXJkUGVpczU0d0d2Ri81Z0Vob0ZSck43VGRDd0haQUZUSk5TL3VwR3hwMXJVNS9uejV1Zm4KCQkJ' +
-  'NXovNzdMTU9od1A5QlJ6VDlQVDBYcjE2NFZpcm5xSUxVMU5iczNuelppa2xsaDBGVlJYNQoJCQlmRDdETUFvTEMwK2VQQmxKOFl3Y09k' +
-  'TGxjcVdscFlWV1Z1UGxYbi85ZFd3L3FHcEoxVksxCgkJCXRMVDg3VzkvQ3pYUDhYUU15OFpvYzhRY1dBMlluRUt5cXg2SnZPcWVjTUVa' +
-  'QUhBSk4yeTkKCQkJSmRvdTBUUHM5bTljYnRjdHQ5enk4c3N2MzMvLy9jdVdMU3N1THNabzVzaVJJMUdWOHBDbAoJCQlaUnJtYzg4OUZ6' +
-  'U3A5bEo3ZEZpNmQrOGV5ZVFhTkdqUWtDRkRldmJxR1ZyZmhOb2xNek56CgkJCXdvUUprV29BR0dOK3YvK3V1KzRLVlE4cVF4UVhGOWZj' +
-  'M0J4TDFsT1BmV2dCd0M0WkFKSUYKCQkJdEFQSGpRY0FKTHZlN2tyc09id280VXVsZUpXMlYvckFzcXpSbzBmbjVPUk1uank1dUxnWQoJ' +
-  'CQl4emZJSzFOeHMrVGs1S2VmZnJwVGVXWTF3ZmloWDc5K3Q5OSt1L0o2Z3N3Z0FGaTRjR0dNCgkJCTdkdWxSNDFTNzE2OVUxSlN5c3ZM' +
-  'dTFRNE1HOS9OWkRSM3Z4a2dnbXBkRW1IT0J5T2EwaTYKCQkJUmpJelk1eUpjK2ZPN2RxMUN5Ull3a0w3QXh0M09wMnBxYWxqeDQ1Vkcz' +
-  'bFFLTk0welQ1OQoJCQkrdXpZc1NNdExhMmhvYUZYcjE2UmJndzlrZWkzSGVsSkhEekY2L1gyNjljdlV0OVJDVWtNCgkJCUtzbUlDeVBT' +
-  'TXBCU3VqMXUxRnRkdWEwSXpMaEtXM2lEZ2JUZHZNVVlBT05TV3NDajdHclkKCQkJWWF4Q3dHMDd1dnhpcFVXVWVnNmZ6eGRMeWw3WDlT' +
-  'TkhqcXhjdVRMU2hRWVBIdnpTU3k5bAoJCQlaR1NFbGdOaTRPSFdXMjk5NG9rbjFxNWRHMlZUZ0JoSzFTT1ZOS2lZV0xkdTNjTE9LeW9E' +
-  'CgkJCXUvaEdHVHFsK1VKak1MZ3lZN0VGWTQ2UVFqdVphTnRmR0pOQ1NnR1NNU2tCOEJNQXdKVXIKCQkJVjRLU0MvYWhTVXBLOG5xOXNS' +
-  'aUozLzN1ZHlPTkFvN1I1Y3VYdzRiU3c2b3I5Q2VWQjJHbgoJCQlwS1JrM3J4NWUzYnZDZlV6MGUrUVVqNjg1R0d2MTR0MUV0RTNyeWdF' +
-  'SFdhMzJSbGpsckFNCgkJCXd3aUtvdHA3WjA4cDg5aXdGeFRHL3F4aEp6UUhDeFA3REtnMkFOYm14UUFBdzV4Y2JXMXQKCQkJcEJTWEVL' +
-  'SmZ2MzVEaGd3NWRPaFFGUEhIUVVrYm0yYlBtUVh0RktacDF0WFZ4YjRIbWFZWgoJCQk2aWJnaVJqR2ZtWGpLelB1bXhIVzBCTkNmTzk3' +
-  'M3hzK2ZIaDFkWFdIZTF6Z2c0eVkvMk9CCgkJCUVaWDJvampPZVVOZFEwMU5UUlI5WUM4R0M3dnZRUHRTTjdzeHl6bHZibTV1Ykd5TTBW' +
-  'YUwKCQkJZVZ0cE16YVlWTHVKYkF0NFNBQUpuQUdBeGhrd2JnS2NQWHMyeWdqcXVwNlJrZkh4eHg4NwoJCQlISTZ3Z295ZFNVeE1uREox' +
-  'Q2dCbzRlcVdHV1AxOWZWZmZ2bGxKQzBhVnA5SEVpRGM0ODZmCgkJCVAzL2x5aFd2MXh2cUxPQk9QMkRBZ0txcXFrZ2F1NktpSWpNekU4' +
-  'T2FVUlNlS3ZaVVpXQXEKCQkJbjFKVlZUVm16SmdvTmsxV1Z0YnAwNmZiaVhpYkVSaTBSd2RLRkVEYUh6cTBMS3Vpb2lKRwoJCQlXeTFt' +
-  'emFFeThWSXlDVElRejJBTUdEQUJUTk1ZRDVnbVFnTEE2ZE9uUStjRGJ4MDd0bXpaCgkJCXNpMWJ0aHcvZnR6cGRHSlVXQTJUcW9wNzhj' +
-  'VVgrL1RwZ3pHRzBCb0xBRGgvL3Z6Rml4YzcKCQkJRkk2Z2dZNVVCSXJHcWNQaHNLKzhvQ043OWVxRlBrdllPdE9VbEpUcTZtck03Rjh6' +
-  'NWVYbAoJCQlwbUZpT2FOOUFIRWMzRzczeVpNbnI0OG5HS3ZOSWFWVUwyc1JBQklFQThuc0Zpa0xSRkpOCgkJCVlRSkFVVkZSZlgyOXhy' +
-  'V3cweUNsOUhxOWI3Lzk5cDEzM3VuMysxWHhOS3BOakdjLy8venoKCQkJanovK2VHZ3c4ZXFtQXpJdkw4OXVQM1pZR2g1cFY4WTRveEJp' +
-  'eG93WkhvL0hOTXl3QmhNdQoJCQk5N3k4dkxBcjI3S3NidDI2clZxMUNnRGNicmQ2SWlFSVRBTWxKaVkrODh3em1JTEJRTGg2CgkJCWlP' +
-  'SFRUeit0cUtnSXU3VUJ3TXFWSzkxdU45cFBZZHQzT0J3NElJOC8vdmpvMGFOUklkbHYKCQkJcGl2RkIwZCs2ZndFK2FuVFBLU0pRdDBz' +
-  'MUt4Q0xndTRMTkJrZ1c0ZTVySTBidEdjSGdEZwoJCQkxSmp5RXQvZC82NFF3dkFiUVRXVjloeFZjM1B6cGsyYkprMmExTGR2MzRTRWhN' +
-  'VEV4SnR2CgkJCXZqa3JLK3Znd1lNcTN4WjZyanA5K3ZUcE9HR1l1bHkzYmwzWXhCc2UvUGJiYjBmdjZheFoKCQkJcytycjYxVkdMV3do' +
-  'Nm9vVksxd3VWMVZWbFJEQ3RNelFRajIvM3o5anhneDFWMnBXOEUrYwoJCQk0T1RrNVAzNzkwc3BqeDA3Tm1yVUtMdnppZlA2aHovOEFk' +
-  'T1dRWDFIRmJzK2U3MXlvK3p0CgkJCTQyY1VvK3pzYkNubDVjYkxLMWFzaU5HTnV2YXM3UEw1WGxucU1qL1JaSUV1ampoa29TNEwKCQkJ' +
-  'TlZtSVdWa3VTOXlMWm5ZSDRMck9XRnRGNitMRmk5V1lLZ2ZkM2xYMWs1VHkwcVZMbjMzMgoJCQkyZG16WjV1Ym12R2JTTWxWbGFzc0xp' +
-  'Nk9pNHREL1I5ZE9IQk0vL0dQZjl4NjY2MGpSb3dZCgkJCU5telliVzBNR3pac3pKZ3hEejc0NE5hdFcvR3dzQmxnSVlTd2hHVlpFeVpN' +
-  'QUlEWGZ2dGEKCQkJMkp3enlrZFRVOU9qano0YXRxelg0L0VzV3JTb3ZMd2M2OUZ4ZVR6enpETks4K0ZaOTk1NwoJCQlyMlVGeXBMdFlx' +
-  'b0diZE9tVFVsSlNXSG5hOEtFQ1RrNU9ZSDJoWlJTYnQrK1BTVWxKZmFVCgkJCVNxZUY0d2NQZExjSmh5NEw5WUI4b0hCOEdyOW9WaUlB' +
-  'MC9XckdZcUVoSVF6Wjg2b3VReXIKCQkJUDdEbVZ0a2NDSDRqSW9OTDZwRkhIb0UyUVl3dUhIaFJ3eC9tYWV5Z3RIdWs2K0pobjMzMgoJ' +
-  'CQlXVUpDQW1Qc3R0dHVhMjF0RGMyTUJ3UlJCT3EvbjN2dXVTbFRwb3dkTzNiOCtQSHo1czNiCgkJCXNHRkRjWEd4NnFQS3BFc3A5K3pa' +
-  'OCsxdmZ4dlhONG9JdnFZZ1NJZlp1My9od29WTm16WmwKCQkJWkdTTUdUTm16Smd4MDZkUC84bFBmdkxCQng4RWxwYlByM0k2VXNxS2lv' +
-  'cHAwNloxdlh5ZwoJCQlObG8yUHdHRlF4UnExaEZOSE5GbG9WTVdhcUpBTXo3aDh0TWVpK2QrSzdDdDJKUllWbFlXCgkJCTVyN3RLanI4' +
-  'c214ZlZCMVdrdXhEYy9Ub1VZL0hveUxFS0J5LytNVXZJZ21IbEZKWTRRczcKCQkJTE5OQ1FlbFFISjkvL25sb2U5M0R4bzBiY1E3Qzlr' +
-  'WHRDR3FDN1gvYVZhWVF3dWZ6b2U1RQoJCQl0WVFabktsVHB3WXBwMGhLMXpJdCs1OG9FUGI3OGZ2OStOUFBmdmF6VHNsSHpEV2t3RUdp' +
-  'CgkJCWQ0SXBPRXlpY0lZT3kxWHJYZHJ6RkcrODhjWmYvdklYckpRTU12R0NISEZWTm0xL2FpM1UKCQkJSHNUNG9NL25lL1RSUjF0YVdt' +
-  'SjhaaTdRRkx2Nm5oWTd3RHQ0aE5DeUxGM1h5OHZMTjIzYQoJCQlwS3JNWDNqaGhUTm56amljanRCWXNDb2xSQldJTjRsemhtbDNleDI4' +
-  'c3REcjYrcy8vL3h6CgkJCURONW9tclovLy83WFgzc2RnN1AyMEk0S2Y2SElXcFlGRFBDSlR0Vis2Sk0xR0xnN2QrNGMKCQkJZE9iUjgx' +
-  'aUxmU1M2S2lxVUo5dmlISUZ2REdrSmFGOTZqbEdYeHg1N3JLQ2dRTWtIdEMvUAoJCQk3SlFPdzRIbW5LOVlzUUxmNWhNMkt4MUxxS01k' +
-  'VWROQktCbXRyYTBQUC94d2JXMHRUZ01BCgkJCTFOZlhMMXk0c0xHeE1hZ095TzdjMnArUlFZTTBiUEdPdytHb3JhMmRPMmZ1MmJObjFW' +
-  'TUYKCQkJblBNZlBmV2pqejc2eUQ1MFFYMnhWNHJnNVVKZlZZVXF4K2wwUHZYVVUxdTJiTUdTbEM1MgoJCQlaZTIxR3UzRGZWSklBWlpn' +
-  'c2kwcjJ6NkkyZERRTUh2MjdOemNYSXhuWE51amVianlVQnFXCgkJCUxsMjZaY3VXc0ZQU2hjLzlLUk5FMS9VclY2NDg4TUFESDMzMGtS' +
-  'cFpESG5sNStkblpHVFUKCQkJMWRWaGNxNnpzbzZkY2pnY2xaV1ZNMmZPUEhucXBIcTBCRmRPUzBzTGhncWRUcWRwbWtKMgoJCQl1bmVv' +
-  'aERSTlc3Tm16Y2FORzd2KzBjaEFEZW1EaWVLTTIvZUpKdkoxVWFDTGZDN3l1Y2pYCgkJCXJNTjY2OGZjT2gzLzhPd2VBS0RwNFJOUmNY' +
-  'Rnh2LzcxciszUGJJa1lRRldwOXUrU2twSkoKCQkJa3laQjIvTmJvVmQ1NmFXWGhCRHF6VDVXQ0VGdVJXalZvTkgyL2grbDlnOGVQSWpW' +
-  'V2FINwoJCQlEbWF3Um93WWNlTGtDZVZoMlkzcktOYVZzZ01PSERnd2NPREFzTzNqTndrSkNXKzg4VWFRCgkJCXFSN0Z5VWNmVzVuNS8v' +
-  'em5Qek16TThNT1dwY0p4Mk5aaWZLY1d4N1I1REZORm5GNVhKUEgKCQkJZFhsY2wwZVpPQXp5VFB5U09lR0Z3OTd0NmRPbjI5OFZwdVkr' +
-  'RlBzemZkakR0V3ZYWXE0dQoJCQk3Sk45ZG0rbFMvRDcvYm01dVFzV0xNQ2JEK3VYS2hlNmUvZnVHelpzcUsrcnR6dGNZVHVsCgkJCTNC' +
-  'TXBaV1ZsNWVyVnExSEN3bG84OWlkWmxpeFpVbFpXZHZYMkRMOTZ4aUtvZlNXZGxtVnQKCQkJMjdidHBwdHVnbXQ5SExMam96V05XWmJN' +
-  'bXBPNGZvMzAxVmxjNDFLVEFJeEpEb0N1dCtYMgoJCQlPdi9yUmZFLzd6Vm9Hb1RkMGRRYkNoaGo5OTU3NzRJRkM5TFQwL3YzN3gvOTBr' +
-  'MU5UWVdGCgkJCWhidDI3WHJycmJjdVhMZ0FrVjhyZ0lwOXpabzFQL3poRDF0YVdpSlpseXJkRlRhTjE5TFMKCQkJVWwxZFhWWldkdlRv' +
-  'MFE4Ly9MQ29xS2hka2lKQ3hGM3ROYW1wcVV1V0xMbi8vdnNIRHg0YwoJCQlwVk9HWVJRVkZXM2Z2djNQZi81elpXVWx0RDE2Rk4xQ3dq' +
-  'ZVZaV1ZsTFZpd1lQanR3OTBlCgkJCWQ1UkxsSldWdmZQT08xdTNiaTBvS01EQlVlMTNhdStMVlpTY0RzM2o0VUpLck9kaGRuTlYKCQkJ' +
-  'QW1QUTJpb05RMGdtbzFTQzJVZWhlL2Z1dDk5Kys5Q2hRd2NPSE5pblR4OThqd1dPUWsxTgoJCQl6Zmx6NTArZU9ubnk1TW55OG5KMWJv' +
-  'ZHZLL0I0UEM2WDZ4b2V5c0NrdkdFWXpjM05RUXNYCgkJCWkzYzZ0SE9WaUhnOG5tSERobzBZTVdMbzBLSEp5Y2xPcHhOdHpKYVdsczgv' +
-  'Lzd5b3FPakUKCQkJaVJQRnhjVW80amh0c1V5WWZlZ0dEUm8wY3VUSTRjT0g5KzNiRjhPQUFPRDMrNnVxcXM2YwoJCQlPWFBzMkxIalJj' +
-  'ZXZYTDZpdk5aL21WZGxxaEx3VGgxLzNhcVVBN2VuYTljUUxGTHh6ZGlpCgkJCVI1M3VWT2hEbDlIYi8rcnhyazY5Y3pqNjR1djBOS2pI' +
-  'THNMK3FxeXRUclg1MVoyVXJ5NWUKCQkJa2ZxbE9uVU5ibnlRRkVaNXo5SFZVa0tDSUFpQ0lBaUNJQWlDSUFpQ0lBaUNJQWlDSUFpQwoJ' +
-  'CQlJQWlDSUFpQ0lBaUNJQWlDSUFpQ0lBaUNJQWlDSUFpQ0lBaUNJQWlDSUFpQ0lBaUNJQWlDCgkJCUlBaUNJQWlDSUFpQ0lBaUNJQWlD' +
-  'SUFpQ0lBaUNJQWlDSUFpQ0lBaUNJQWlDSUFpQ0lBaUMKCQkJSUFpQ0lJaC9kZjRmZXVwSHl0c280OHdBQUFBQVNVVk9SSzVDWUlJPQoJ' +
-  'CQk8L2RhdGE+CgkJPC9kaWN0PgoJPC9hcnJheT4KPC9kaWN0Pgo8L3BsaXN0Pgo=',
-  'base64'
-);
-app.get('/profiles/iUBee-Customer.mobileconfig', (req, res) => {
-  res.setHeader('Content-Type', 'application/x-apple-aspen-config');
-  res.setHeader('Content-Disposition', 'attachment; filename="iUBee-Customer.mobileconfig"');
-  res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate');
-  res.setHeader('Pragma', 'no-cache');
-  res.setHeader('Expires', '0');
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('Content-Length', String(IUBEE_CUSTOMER_WEBCLIP_HF31.length));
-  res.setHeader('X-iUBee-Profile-Revision', 'Brand-HF3.1');
-  return res.status(200).end(IUBEE_CUSTOMER_WEBCLIP_HF31);
-});
-
 app.get('/download-app', (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
   res.setHeader('Pragma', 'no-cache');
@@ -22031,7 +21873,7 @@ app.get('/download-app', (req, res) => {
   // existing profile response through a same-origin redirect.
   // Do not change the V3.1 profile, its MIME headers, or other services.
   if (req.query.download === '1') {
-    return res.redirect(302, '/profiles/iUBee-Customer.mobileconfig');
+    return res.redirect(302, '/profiles/UBee-Customer.mobileconfig');
   }
 
   return res.status(200).type('html').send(`<!doctype html>
@@ -22040,10 +21882,10 @@ app.get('/download-app', (req, res) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffdf00">
-<title>安裝 iUBee 跑腿</title>
+<title>安裝 UBee 跑腿</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
-main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#000000;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
+main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#ffdf00;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
 h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#555}a{overflow-wrap:anywhere}.cta{display:block;background:#151515;color:white;text-decoration:none;padding:16px 12px;border-radius:13px;font-size:17px;font-weight:700;margin:23px 0 12px}
 .secondary{display:block;border:1px solid #777;color:#151515;text-decoration:none;padding:13px 12px;border-radius:12px;font-size:15px;font-weight:650;margin:12px 0 23px}
 .instructions{text-align:left;background:#f5f5f5;padding:17px 20px;border-radius:12px;font-size:14px;line-height:1.8}.instructions ol{margin:8px 0 0;padding-left:24px}
@@ -22051,18 +21893,18 @@ h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#55
 </style>
 </head>
 <body><main>
-<div class="brand"><span style="color:#FFD400">i</span><span style="color:#FFFFFF">UBee</span></div>
-<h1>安裝 iUBee 跑腿</h1>
+<div class="brand">UBee</div>
+<h1>安裝 UBee 跑腿</h1>
 <p>你目前可能正在 LINE 內建瀏覽器。部分版本的 LINE 無法下載 iPhone 設定描述檔。</p>
-<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 iUBee App</a>
+<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 UBee App</a>
 <p class="note">此按鈕會嘗試請 LINE 開啟手機的預設瀏覽器，再進入 iPhone 描述檔下載流程。</p>
-<a class="secondary" href="/profiles/iUBee-Customer.mobileconfig">已在 Safari？直接下載描述檔</a>
+<a class="secondary" href="/profiles/UBee-Customer.mobileconfig">已在 Safari？直接下載描述檔</a>
 <div class="instructions"><strong>如果按下去仍沒有「允許下載」：</strong>
 <ol><li>使用 LINE 瀏覽器右下角的瀏覽器圖示或選單，選擇在 Safari 開啟。</li>
 <li>在 Safari 中點選上方「已在 Safari？直接下載描述檔」。</li>
 <li>iPhone 顯示下載提示後，按「允許」。</li>
 <li>打開「設定」→「已下載描述檔」，核對內容並完成安裝。</li></ol></div>
-<p class="help">如仍無法操作，可開啟 <a href="/install.html">原安裝中心</a> 查看說明。</p>
+<p class="help">如仍無法操作，可開啟 <a href="/install.html">原 UBee 安裝中心</a> 查看說明。</p>
 <p class="note">描述檔必須由你自行核對並授權安裝。這不是 App Store 原生 App 安裝。</p>
 </main></body></html>`);
 });
@@ -22085,8 +21927,7 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
     // UBee App Install Center V2: only the approved customer Web Clip profile.
     // Other static files, APIs, sessions, orders, dispatch and finances are unchanged.
-    if (['UBee-Customer.mobileconfig', 'iUBee-Customer.mobileconfig'].some(name =>
-      path.resolve(filePath) === path.join(__dirname, 'public', 'profiles', name))) {
+    if (path.resolve(filePath) === path.join(__dirname, 'public', 'profiles', 'UBee-Customer.mobileconfig')) {
       res.setHeader('Content-Type', 'application/x-apple-aspen-config');
       res.setHeader('X-Content-Type-Options', 'nosniff');
     }
@@ -32651,7 +32492,7 @@ function getCustomerNotificationText(messages) {
       if (text) return cleanLongText(text, 500);
     }
   }
-  return 'iUBee 任務狀態已更新。';
+  return 'UBee 任務狀態已更新。';
 }
 
 
@@ -32664,10 +32505,10 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
   const titleMap = isDrive ? {
     accepted:'小U已接下代駕任務', going_to_pickup:'小U正在前往車輛所在地', heading_to_pickup:'小U正在前往車輛所在地',
     arrived_pickup:'小U已抵達車輛所在地', picked_up:'代駕已開始', going_to_dropoff:'代駕進行中', heading_to_dropoff:'代駕進行中',
-    arrived_dropoff:'小U已抵達代駕目的地', completed:'iUBee 代駕已完成', cancelled:'iUBee 代駕已取消', canceled:'iUBee 代駕已取消', pending_dispatch:'iUBee 正在媒合代駕小U',
+    arrived_dropoff:'小U已抵達代駕目的地', completed:'UBee 代駕已完成', cancelled:'UBee 代駕已取消', canceled:'UBee 代駕已取消', pending_dispatch:'UBee 正在媒合代駕小U',
   } : {
     accepted: '小U已接下你的任務', going_to_pickup: '小U正在前往取件', arrived_pickup: '小U已抵達取件地點', picked_up: '小U已完成取件',
-    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'iUBee 任務已完成', cancelled: 'iUBee 任務已取消', canceled: 'iUBee 任務已取消', pending_dispatch: 'iUBee 正在媒合附近小U',
+    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'UBee 任務已完成', cancelled: 'UBee 任務已取消', canceled: 'UBee 任務已取消', pending_dispatch: 'UBee 正在媒合附近小U',
   };
 
   const rawMessage = getCustomerNotificationText(messages)
@@ -32678,17 +32519,17 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
     ? rawMessage.slice(0, 180)
     : orderId
       ? `訂單 ${orderId} 有新的進度。`
-      : '你的 iUBee 任務有新的進度。';
+      : '你的 UBee 任務有新的進度。';
 
   const url = `/order.html?source=push&orderId=${encodeURIComponent(orderId)}`;
 
   return {
-    title: titleMap[status] || 'iUBee 任務進度更新',
+    title: titleMap[status] || 'UBee 任務進度更新',
     body,
     url,
     deepLink: url,
-    icon: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
-    badge: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
+    icon: '/ubee-customer-icon-192.png',
+    badge: '/ubee-customer-icon-192.png',
     tag: `ubee-customer-${orderId || 'order'}-${status || 'update'}`,
     orderId,
     status,
