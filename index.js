@@ -21873,7 +21873,7 @@ app.get('/download-app', (req, res) => {
   // existing profile response through a same-origin redirect.
   // Do not change the V3.1 profile, its MIME headers, or other services.
   if (req.query.download === '1') {
-    return res.redirect(302, '/profiles/UBee-Customer.mobileconfig');
+    return res.redirect(302, '/profiles/iUBee-Customer.mobileconfig');
   }
 
   return res.status(200).type('html').send(`<!doctype html>
@@ -21882,10 +21882,10 @@ app.get('/download-app', (req, res) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffdf00">
-<title>安裝 UBee 跑腿</title>
+<title>安裝 iUBee 跑腿</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
-main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#ffdf00;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
+main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#000000;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
 h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#555}a{overflow-wrap:anywhere}.cta{display:block;background:#151515;color:white;text-decoration:none;padding:16px 12px;border-radius:13px;font-size:17px;font-weight:700;margin:23px 0 12px}
 .secondary{display:block;border:1px solid #777;color:#151515;text-decoration:none;padding:13px 12px;border-radius:12px;font-size:15px;font-weight:650;margin:12px 0 23px}
 .instructions{text-align:left;background:#f5f5f5;padding:17px 20px;border-radius:12px;font-size:14px;line-height:1.8}.instructions ol{margin:8px 0 0;padding-left:24px}
@@ -21893,18 +21893,18 @@ h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#55
 </style>
 </head>
 <body><main>
-<div class="brand">UBee</div>
-<h1>安裝 UBee 跑腿</h1>
+<div class="brand"><span style="color:#FFD400">i</span><span style="color:#FFFFFF">UBee</span></div>
+<h1>安裝 iUBee 跑腿</h1>
 <p>你目前可能正在 LINE 內建瀏覽器。部分版本的 LINE 無法下載 iPhone 設定描述檔。</p>
-<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 UBee App</a>
+<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 iUBee App</a>
 <p class="note">此按鈕會嘗試請 LINE 開啟手機的預設瀏覽器，再進入 iPhone 描述檔下載流程。</p>
-<a class="secondary" href="/profiles/UBee-Customer.mobileconfig">已在 Safari？直接下載描述檔</a>
+<a class="secondary" href="/profiles/iUBee-Customer.mobileconfig">已在 Safari？直接下載描述檔</a>
 <div class="instructions"><strong>如果按下去仍沒有「允許下載」：</strong>
 <ol><li>使用 LINE 瀏覽器右下角的瀏覽器圖示或選單，選擇在 Safari 開啟。</li>
 <li>在 Safari 中點選上方「已在 Safari？直接下載描述檔」。</li>
 <li>iPhone 顯示下載提示後，按「允許」。</li>
 <li>打開「設定」→「已下載描述檔」，核對內容並完成安裝。</li></ol></div>
-<p class="help">如仍無法操作，可開啟 <a href="/install.html">原 UBee 安裝中心</a> 查看說明。</p>
+<p class="help">如仍無法操作，可開啟 <a href="/install.html">原安裝中心</a> 查看說明。</p>
 <p class="note">描述檔必須由你自行核對並授權安裝。這不是 App Store 原生 App 安裝。</p>
 </main></body></html>`);
 });
@@ -21927,7 +21927,8 @@ app.use(express.static(path.join(__dirname, 'public'), {
 
     // UBee App Install Center V2: only the approved customer Web Clip profile.
     // Other static files, APIs, sessions, orders, dispatch and finances are unchanged.
-    if (path.resolve(filePath) === path.join(__dirname, 'public', 'profiles', 'UBee-Customer.mobileconfig')) {
+    if (['UBee-Customer.mobileconfig', 'iUBee-Customer.mobileconfig'].some(name =>
+      path.resolve(filePath) === path.join(__dirname, 'public', 'profiles', name))) {
       res.setHeader('Content-Type', 'application/x-apple-aspen-config');
       res.setHeader('X-Content-Type-Options', 'nosniff');
     }
