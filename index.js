@@ -8317,8 +8317,8 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
       : `/order.html?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`;
 
     const payload = JSON.stringify({
-      title: notification.title || 'UBee 跑腿',
-      body: notification.message || '你有一則新的 UBee 通知。',
+      title: notification.title || 'iUBee 跑腿',
+      body: notification.message || '你有一則新的 iUBee 通知。',
       type: 'UBEE_CUSTOMER_INBOX',
       category: notification.category || '系統公告',
       notificationId,
@@ -8326,8 +8326,8 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
       tag: `ubee-customer-inbox-${notificationId}`,
       url: deepLink,
       deepLink,
-      icon: '/ubee-customer-icon-192.png',
-      badge: '/ubee-customer-icon-192.png',
+      icon: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
+      badge: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
     });
 
     let sent = 0;
@@ -21847,7 +21847,7 @@ app.get('/api/dispatch/orders/:orderId/events', async (req, res) => {
 });
 
 // ============================================================
-// UBee Smart App Download V1.2 | LINE Rich Menu profile download fallback
+// iUBee Customer App Download | single active iPhone Web Clip profile route
 // This change is limited to the /download-app route.
 // iOS: show an instruction page. The primary link requests an external
 //      browser via LINE's openExternalBrowser=1 query parameter.
@@ -21855,7 +21855,7 @@ app.get('/api/dispatch/orders/:orderId/events', async (req, res) => {
 // Android/other: preserve existing installation-center routing.
 // ============================================================
 // ============================================================
-// iUBee Customer Brand HF3.1 | iPhone Web Clip download repair
+// iUBee Customer Web Clip download | active endpoint
 // Scope: only the /profiles/iUBee-Customer.mobileconfig HTTP route.
 // Inline the same validated profile bytes to make profile delivery
 // independent of public/profiles upload placement on Render.
@@ -32653,7 +32653,7 @@ function getCustomerNotificationText(messages) {
       if (text) return cleanLongText(text, 500);
     }
   }
-  return 'UBee 任務狀態已更新。';
+  return 'iUBee 任務狀態已更新。';
 }
 
 
@@ -32666,10 +32666,10 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
   const titleMap = isDrive ? {
     accepted:'小U已接下代駕任務', going_to_pickup:'小U正在前往車輛所在地', heading_to_pickup:'小U正在前往車輛所在地',
     arrived_pickup:'小U已抵達車輛所在地', picked_up:'代駕已開始', going_to_dropoff:'代駕進行中', heading_to_dropoff:'代駕進行中',
-    arrived_dropoff:'小U已抵達代駕目的地', completed:'UBee 代駕已完成', cancelled:'UBee 代駕已取消', canceled:'UBee 代駕已取消', pending_dispatch:'UBee 正在媒合代駕小U',
+    arrived_dropoff:'小U已抵達代駕目的地', completed:'iUBee 代駕已完成', cancelled:'iUBee 代駕已取消', canceled:'iUBee 代駕已取消', pending_dispatch:'iUBee 正在媒合代駕小U',
   } : {
     accepted: '小U已接下你的任務', going_to_pickup: '小U正在前往取件', arrived_pickup: '小U已抵達取件地點', picked_up: '小U已完成取件',
-    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'UBee 任務已完成', cancelled: 'UBee 任務已取消', canceled: 'UBee 任務已取消', pending_dispatch: 'UBee 正在媒合附近小U',
+    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'iUBee 任務已完成', cancelled: 'iUBee 任務已取消', canceled: 'iUBee 任務已取消', pending_dispatch: 'iUBee 正在媒合附近小U',
   };
 
   const rawMessage = getCustomerNotificationText(messages)
@@ -32680,17 +32680,17 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
     ? rawMessage.slice(0, 180)
     : orderId
       ? `訂單 ${orderId} 有新的進度。`
-      : '你的 UBee 任務有新的進度。';
+      : '你的 iUBee 任務有新的進度。';
 
   const url = `/order.html?source=push&orderId=${encodeURIComponent(orderId)}`;
 
   return {
-    title: titleMap[status] || 'UBee 任務進度更新',
+    title: titleMap[status] || 'iUBee 任務進度更新',
     body,
     url,
     deepLink: url,
-    icon: '/ubee-customer-icon-192.png',
-    badge: '/ubee-customer-icon-192.png',
+    icon: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
+    badge: '/iubee-customer-icon-192.png?v=20261202-iubee-customer-brand-hf3-3-rc1',
     tag: `ubee-customer-${orderId || 'order'}-${status || 'update'}`,
     orderId,
     status,
