@@ -1,7 +1,7 @@
 /* ============================================================
  * iUBee 跑腿｜客戶端 Service Worker｜Guest Order RC1 candidate 2026-11-11
  * Release: Customer Guest Order Session V4 + Native Settings V2 + Silent Reconnect V1 + Native Clean UI V1 + Native Smooth UI V1 + My Service Smooth V1
- * Version: 20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf2-test
+ * Version: 20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf3-3-rc1
  *
  * Canonical responsibilities:
  * - Customer PWA Cache 隔離與版本更新（同步首頁／我的；訂單／通知仍維持內部深層連結）
@@ -14,8 +14,8 @@
  * ============================================================ */
 'use strict';
 
-const UBEE_CUSTOMER_SW_VERSION = '20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf2-test';
-const UBEE_CUSTOMER_ICON_REV = '20261202-iubee-customer-brand-hf2';
+const UBEE_CUSTOMER_SW_VERSION = '20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf3-3-rc1';
+const UBEE_CUSTOMER_ICON_REV = '20261202-iubee-customer-brand-hf3-3-rc1';
 
 const CACHE_PREFIX = 'ubee-customer-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${UBEE_CUSTOMER_SW_VERSION}-${UBEE_CUSTOMER_ICON_REV}`;
