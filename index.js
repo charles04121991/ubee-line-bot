@@ -10933,11 +10933,9 @@ function getRiderPendingPreviewRegion(order = {}) {
       ? inferTaiwanRegion(pickupAddress)
       : { city:'', district:'', fullDistrict:'' };
 
-  const pickupCity = normalizeTaiwanCityName(
-    order.pickupCity ||
-    inferred.city ||
-    ''
-  );
+  // Task Pool HF1: 派單端與騎士任務預覽共用相同的縣市判定。
+  // 本次只統一顯示資料，資格／縣市 Hard Lock 仍由後端驗證。
+  const pickupCity = getOrderDispatchServiceCity(order);
 
   const pickupDistrict = normalizeTaiwanRegionText(
     order.pickupDistrict ||
