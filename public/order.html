@@ -22,7 +22,7 @@
 <meta content="iUBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<meta name="iubee-customer-brand-build" content="20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf3-3-rc1"/>
+<meta name="iubee-customer-brand-build" content="20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf3-4-quote-consistency-rc1"/>
 <title>iUBee 跑腿</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
@@ -16931,7 +16931,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     status('flowOptionsStatus','');return true;
   }
 
-  function syncLegacy(){
+  function syncLegacy({forCheckout=false}={}){
     syncSinglePointTask();
     const p=state.pickup||{},d=state.dropoff||{},d2=state.dropoff2||{};const set=(id,value)=>{const el=$(id);if(el)el.value=value??''};
     set('pickup',p.address||'');set('pickupAddressNote',p.addressDetail||'');set('pickupContact',p.contactName||'');set('pickupPhone',p.phone||'');
@@ -16951,7 +16951,16 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     try{
       serviceGroup=state.service;serviceMode=resolveClientServiceMode(state.service,serviceLabels[state.service]);const def=selectedServiceDefinition();serviceType=def.title||serviceLabels[state.service];serviceCategory=state.serviceCategory||def.categories?.[0]||'其他';speedType=state.timing==='immediate'?state.speed:'standard';orderTimingType=state.timing;scheduleGoal=state.scheduleGoal;
       pickupLat=validPoint(p)?Number(p.lat):null;pickupLng=validPoint(p)?Number(p.lng):null;pickupPlaceId=p.placeId||'';dropoffLat=validPoint(d)?Number(d.lat):null;dropoffLng=validPoint(d)?Number(d.lng):null;dropoffPlaceId=d.placeId||'';dropoff2Lat=validPoint(d2)?Number(d2.lat):null;dropoff2Lng=validPoint(d2)?Number(d2.lng):null;dropoff2PlaceId=d2.placeId||'';
-      if(typeof selectOrderTimingType==='function')selectOrderTimingType(state.timing);if(typeof selectSpeed==='function')selectSpeed(speedType);if(typeof invalidateRoute==='function')invalidateRoute();if(typeof invalidateQuote==='function')invalidateQuote();
+      // Brand HF3.4: checkout synchronization must not schedule competing 120ms estimates.
+      // Values have already been copied above; legacy selectors are only needed outside checkout.
+      if(forCheckout){
+        if(typeof ensureScheduleInputDefaults==='function')ensureScheduleInputDefaults();
+      }else{
+        if(typeof selectOrderTimingType==='function')selectOrderTimingType(state.timing);
+        if(typeof selectSpeed==='function')selectSpeed(speedType);
+      }
+      if(typeof invalidateRoute==='function')invalidateRoute();
+      if(typeof invalidateQuote==='function')invalidateQuote();
     }catch(error){console.warn('同步正式訂單欄位失敗：',error)}
   }
 
@@ -17284,18 +17293,49 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   // RC1.2 Quote Stability：正式報價取自 /api/quote，不以可視路線的 Routes API 成敗為前置條件。
   // 保留後端既有報價識別碼、送單前重新估價及費用變動二次確認，絕不在前端自行推算金額。
   let confirmQuoteAttempt = 0;
+  // Brand HF3.4: only a backend-approved quote displayed on this confirmation page
+  // may become a customer-approved snapshot. It is not an order price authority;
+  // createOrder() always requests and verifies a new locked backend quote.
+  let customerConfirmQuoteReceipt = null;
+  function customerCheckoutStateKey(){
+    return JSON.stringify({
+      service:state.service, serviceTypeIndex:state.serviceTypeIndex,
+      serviceCategory:state.serviceCategory,
+      pickup:state.pickup, dropoff:state.dropoff, dropoff2:state.dropoff2,
+      taskName:state.taskName, taskNote:state.taskNote,
+      purchaseDetails:state.purchaseDetails, helperDetails:state.helperDetails,
+      singlePointTask:state.singlePointTask, driveVehicle:state.driveVehicle,
+      itemSize:state.itemSize, upstairs:state.upstairs,
+      advancePayment:state.advancePayment, queueMinutes:state.queueMinutes,
+      taskMinutes:state.taskMinutes, timing:state.timing, scheduleGoal:state.scheduleGoal,
+      scheduledDate:state.scheduledDate, scheduledTime:state.scheduledTime,
+      flexibleDate:state.flexibleDate, flexibleStart:state.flexibleStart,
+      flexibleEnd:state.flexibleEnd, speed:state.speed
+    });
+  }
+  function captureCustomerConfirmReceipt(quote){
+    const quoteId=String(quote?.quoteId||'').trim();
+    const pricing=captureApprovedCustomerCheckoutPricing();
+    if(!quoteId || !pricing.base || !Number.isFinite(pricing.base))return null;
+    return {stateKey:customerCheckoutStateKey(),quoteId,pricing};
+  }
   async function openConfirm(){
     if(!state.pickup||!state.dropoff){showPage('home');status('flowHomeStatus','請先完成取件地點與送達地點。',true);return}
     if(!validateTask()){showPage('task');return}
     if(!validateOptions()){showPage('options');return}
     const attempt = ++confirmQuoteAttempt;
-    syncLegacy();
+    customerConfirmQuoteReceipt=null;
+    syncLegacy({forCheckout:true});
     // RC1.3 Quote Concurrency：syncLegacy 內部透過 selectOrderTimingType / selectSpeed
     // 排程 120ms 後重新估價。若與確認頁正式估價重疊，後者會被 quoteRequestSequence
     // 判成過時請求，導致金額「—」、送單按鈕永遠停用。確認頁由此處唯一主動估價。
     if(typeof quoteRefreshTimer !== 'undefined'){
       clearTimeout(quoteRefreshTimer);
       quoteRefreshTimer = null;
+    }
+    if(typeof routeRefreshTimer !== 'undefined'){
+      clearTimeout(routeRefreshTimer);
+      routeRefreshTimer = null;
     }
     wrapPayload();renderSummary();
     $('flowAgree').checked=false;
@@ -17327,6 +17367,15 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const distance=String(quote.distanceText||'').trim();
       const duration=String(quote.durationText||'').trim();
       $('flowRouteMeta').textContent=[distance,duration].filter(Boolean).join('・')||'已取得正式估價';
+      customerConfirmQuoteReceipt=captureCustomerConfirmReceipt(quote);
+      if(!customerConfirmQuoteReceipt){
+        $('flowSubmitOrder').disabled=true;
+        $('flowConfirmPrice').textContent='—';
+        $('flowConfirmActionPrice').textContent='—';
+        status('flowConfirmStatus','正式報價驗證失敗，請重新估價後再送出。',true);
+        $('flowRetryQuote').classList.remove('hidden');
+        return;
+      }
 
       // 原有 U幣機制照舊。U幣刷新失敗不得誤報正式金額計算失敗；
       // 送單時既有的 U幣／報價重新驗證不作任何放寬。
@@ -17355,10 +17404,30 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   async function submitOrder(){
     if(state.submitting||submitAuthInProgress)return;
     if(!$('flowAgree').checked){status('flowConfirmStatus','請先勾選確認資料與費用。',true);return}
-    const approvedPricing = captureApprovedCustomerCheckoutPricing();
-    if(approvedPricing.base<=0){status('flowConfirmStatus','正式估價尚未完成，請重新估價後再送出。',true);return}
+    const receipt=customerConfirmQuoteReceipt;
+    if(!receipt || receipt.stateKey!==customerCheckoutStateKey() || !receipt.quoteId || receipt.pricing.base<=0){
+      $('flowAgree').checked=false;
+      status('flowConfirmStatus','任務內容或報價狀態已變動，請重新估價並確認費用。',true);
+      $('flowRetryQuote').classList.remove('hidden');
+      return;
+    }
+    // A background invalidateQuote() must never erase what the customer saw and approved.
+    // The confirmed amount is only a snapshot for comparison; it is NEVER sent without
+    // createOrder() re-pricing through the existing /api/quote and /api/orders contract.
+    let approvedPricing=receipt.pricing;
+    const liveQuoteId=String(typeof lastQuoteData!=='undefined' ? lastQuoteData?.quoteId||'' : '').trim();
+    const livePricing=captureApprovedCustomerCheckoutPricing();
+    if(liveQuoteId && livePricing.base>0 && livePricing.base!==approvedPricing.base){
+      customerConfirmQuoteReceipt=captureCustomerConfirmReceipt(lastQuoteData);
+      const changedText=`NT$${livePricing.payable}`;
+      $('flowConfirmPrice').textContent=changedText;
+      $('flowConfirmActionPrice').textContent=changedText;
+      $('flowAgree').checked=false;
+      status('flowConfirmStatus','正式估價金額已更新，請重新確認費用並勾選同意。',true);
+      return;
+    }
     if(!navigator.onLine){status('flowConfirmStatus','目前網路中斷，請恢復連線後再送出。',true);return}
-    syncLegacy();
+    syncLegacy({forCheckout:true});
     // 送單前將由 createOrder() 進行唯一的再次正式估價；清除上游同步欄位留下的延遲估價。
     if(typeof quoteRefreshTimer !== 'undefined'){
       clearTimeout(quoteRefreshTimer);
@@ -17393,6 +17462,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       }else throw new Error('訂單尚未成功建立，請重新確認後再試');
     }catch(error){
       console.error('建立訂單失敗：',error);
+      if(error?.code==='UBEE_CHECKOUT_PRICE_CHANGED'){
+        // createOrder() has updated both visible totals and unchecked the consent.
+        // Register that NEW backend quote for the next explicit customer consent.
+        customerConfirmQuoteReceipt=captureCustomerConfirmReceipt(lastQuoteData);
+      }
       status('flowConfirmStatus',error?.status===401
         ? '安全訂單憑證已失效。請重新填寫下單聯絡資料，確認估價後再送出。'
         : (error.message||'建立訂單失敗，請稍後再試。'),true);
