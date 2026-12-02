@@ -1,7 +1,7 @@
 /* ============================================================
- * UBee 跑腿｜客戶端 Service Worker｜Guest Order RC1 candidate 2026-11-11
+ * iUBee 跑腿｜客戶端 Service Worker｜Guest Order RC1 candidate 2026-11-11
  * Release: Customer Guest Order Session V4 + Native Settings V2 + Silent Reconnect V1 + Native Clean UI V1 + Native Smooth UI V1 + My Service Smooth V1
- * Version: 20261125-customer-v1-7-0-rc6-3-hf4-8-5-lifecycle-rc1-stage3-ui-hf1
+ * Version: 20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf1-test
  *
  * Canonical responsibilities:
  * - Customer PWA Cache 隔離與版本更新（同步首頁／我的；訂單／通知仍維持內部深層連結）
@@ -14,22 +14,22 @@
  * ============================================================ */
 'use strict';
 
-const UBEE_CUSTOMER_SW_VERSION = '20261125-customer-v1-7-0-rc6-3-hf4-8-5-lifecycle-rc1-stage3-ui-hf1';
-const UBEE_CUSTOMER_ICON_REV = '20261016-brand-icons-v3-1';
+const UBEE_CUSTOMER_SW_VERSION = '20261202-customer-v1-7-0-rc6-3-hf4-8-5-iubee-brand-hf1-test';
+const UBEE_CUSTOMER_ICON_REV = '20261202-iubee-customer-brand-hf1';
 
 const CACHE_PREFIX = 'ubee-customer-';
 const STATIC_CACHE = `${CACHE_PREFIX}static-${UBEE_CUSTOMER_SW_VERSION}-${UBEE_CUSTOMER_ICON_REV}`;
 
 const APP_SHELL = [
   '/manifest-order.json',
-  `/ubee-customer-icon-192.png?v=${UBEE_CUSTOMER_ICON_REV}`,
-  `/ubee-customer-icon-512.png?v=${UBEE_CUSTOMER_ICON_REV}`
+  `/iubee-customer-icon-192.png?v=${UBEE_CUSTOMER_ICON_REV}`,
+  `/iubee-customer-icon-512.png?v=${UBEE_CUSTOMER_ICON_REV}`
 ];
 
 const UBEE_CUSTOMER_STATIC_PATHS = new Set([
   '/manifest-order.json',
-  '/ubee-customer-icon-192.png',
-  '/ubee-customer-icon-512.png'
+  '/iubee-customer-icon-192.png',
+  '/iubee-customer-icon-512.png'
 ]);
 
 function isUBeeCustomerClientUrl(clientUrl) {
@@ -81,7 +81,7 @@ async function putResponse(cacheName, request, response) {
     const cache = await caches.open(cacheName);
     await cache.put(request, response.clone());
   } catch (error) {
-    console.warn('UBee Customer SW cache put failed:', error);
+    console.warn('iUBee Customer SW cache put failed:', error);
   }
 }
 
@@ -96,7 +96,7 @@ async function networkFirstPage(request) {
     return response;
   } catch (error) {
     // Guest Order: never fall back to an older member-enabled HTML page.
-    return new Response('UBee 目前無法連線，請恢復網路後重新開啟。', {
+    return new Response('iUBee 目前無法連線，請恢復網路後重新開啟。', {
       status:503,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}
     });
   }
@@ -218,7 +218,7 @@ self.addEventListener('fetch', event => {
   if (!/^https?:$/.test(url.protocol) || !isSameOrigin(url)) return;
 
   // Native Experience V2：Customer SW 只攔截 Customer App 自己的 navigation。
-  // /api/*、admin、merchant、support 與其他同源 UBee 系統全部交回瀏覽器原生網路流程。
+  // /api/*、admin、merchant、support 與其他同源 iUBee 系統全部交回瀏覽器原生網路流程。
   if (isCustomerNavigationRequest(request, url)) {
     event.respondWith(networkFirstPage(request));
     return;
@@ -243,7 +243,7 @@ self.addEventListener('push', event => {
     data = {
       body: event.data
         ? event.data.text()
-        : 'UBee 跑腿有新的通知。'
+        : 'iUBee 跑腿有新的通知。'
     };
   }
 
@@ -267,10 +267,19 @@ self.addEventListener('push', event => {
     fallbackUrl
   );
 
+  const displayBrandText = value => String(value ?? '').replace(/(^|[^A-Za-z0-9_])UBee\b/g, '$1iUBee');
+  // Shared backend may still supply the former customer icon URL in push payloads.
+  // Upgrade only the old app icon reference; preserve any other custom notification image.
+  const displayCustomerIcon = value => {
+    const source = String(value || '');
+    return (!source || /^\/ubee-customer-icon-(?:192|512)\.png(?:\?.*)?$/.test(source))
+      ? `/iubee-customer-icon-192.png?v=${UBEE_CUSTOMER_ICON_REV}`
+      : source;
+  };
   const options = {
-    body: data.body || 'UBee 跑腿有新的任務進度通知。',
-    icon: data.icon || `/ubee-customer-icon-192.png?v=${UBEE_CUSTOMER_ICON_REV}`,
-    badge: data.badge || `/ubee-customer-icon-192.png?v=${UBEE_CUSTOMER_ICON_REV}`,
+    body: displayBrandText(data.body || 'iUBee 跑腿有新的任務進度通知。'),
+    icon: displayCustomerIcon(data.icon),
+    badge: displayCustomerIcon(data.badge),
     tag: data.tag || (
       orderId
         ? `ubee-customer-order-${orderId}`
@@ -287,7 +296,7 @@ self.addEventListener('push', event => {
 
   event.waitUntil((async () => {
     await self.registration.showNotification(
-      data.title || 'UBee 跑腿',
+      displayBrandText(data.title || 'iUBee 跑腿'),
       options
     );
 
