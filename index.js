@@ -1,20 +1,12 @@
-// UBee Customer V1.7.0 RC6.3 HF4.9.3 — Customer Runtime Stability HF1 (TEST CANDIDATE)
+// UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-3-runtime-stability-hf1-test';
-// UBee Order Lifecycle RC1 Stage 3 — TEST ONLY; operational handover, no new finance authority.
-// UBee Order Lifecycle Reliability RC1 — Stage 1 TEST CANDIDATE; no deployment.
+const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
-// UBee Customer V1.7.0 RC6.2 — Multistop V2 + Rider Minimum NT$58 — TEST CANDIDATE (NOT DEPLOYED)
-// UBee Customer V1.7.0 RC6 — LEGACY CUSTOMER RETIREMENT CANDIDATE, NOT DEPLOYED.
-// UBee Customer RC2 — customer membership growth & new customer referrals retired (候選，尚未正式部署)
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
 // ============================================================
-// UBee Backend｜會員安全增量 2026-10-17（以 2026-10-08 後端正式基準為底）
-// Release: 20261017_CUSTOMER_MEMBER_SECURITY_V1 + 2026_1008_RIDER_PRODUCTION_RELIABILITY_RC1_V5_20_4 + CUSTOMER_NO_REGISTER_V4_UCOIN_CAP_V2 + RIDER_NATIVE_PROFILE_PERFORMANCE_V5_18
-// - Member Security V1：保留 No-Register V4 首單身分；可選主動會員註冊、已登入密碼設定／變更、LINE Bot 安全綁定；不使用 SMS／OTP，不宣稱手機已驗證。
-// - Customer No-Register V4：首單安全 Order Session；既有手機不會被重複建立帳號。
-// - UCoin Hard Cap V2：單筆折抵 NT$20 硬上限由後端 preview 與正式交易雙重強制。
+// 共用後端：新用戶端採訪客憑證，會員註冊與新 U 幣折抵已停止。
+// 舊會員取回、LINE 復原及歷史財務相容程式仍保留；不可未驗證即刪除。
 //
 // 本次整理：
 // - V5.20.4 Production Reliability RC1：補齊 Rider CORS PATCH/PUT、上線狀態與最新 GPS 同批寫入、正式營運錯誤韌性與前端互動可靠性契約。
@@ -30,17 +22,9 @@ const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-3-runtime-st
 // - 任務池、Web Push、預約承接、一般接單、Smart Stack 全部加入後端縣市 Hard Lock，避免前端或舊快取跨縣市誤接。
 // - 小U福利管理維持免管理授權碼；新增 Firestore 動態分類，可新增／改名／排序／停用／刪除分類。
 // - V4.9 固定福利分類已移除；既有福利分類一次性遷移到 riderBenefitCategories。
-// - 新增 U幣整數帳本、七日簽到、完單／首單／評價／推薦獎勵。
-// - 新增訂單 U幣保留、完單扣除、取消退回與冪等交易事件。
-// - 折抵受服務費 20% 與平台收入雙重上限保護，不影響小U收入與代墊款。
+// - U幣新發放與新折抵已退役；僅保留歷史訂單折抵欄位、完單結算及取消退回。
 // - Customer Notification Tab V4、下單／派單／計價／財務／通知契約維持不變。
 //
-// Canonical recent milestones:
-// 2026-10-01 Customer Native Notification Tab V4 / Customer Notification Center / Finance Dispatch Hold V1
-// 2026-09-30 Rider Native Notification Center V5.3 / Notification Admin V1.2
-// 2026-09-29 Customer/Rider State Atomic Sync / Drive Semantic / Universal ETA
-// 2026-09-24 Queue ETA / Smart Stack Transfer Subsidy / Completed Task Detail
-// 2026-09-23 Customer & Rider Multi-stop production contract
 // ============================================================
 require('dotenv').config();
 const express = require('express');
@@ -650,28 +634,10 @@ async function processUBeeGrowthCompletedOrder(order = {}) {
 }
 
 // =====================================================
-// UBee 客戶 U幣 V1
-// - 所有金額以 0.1 U 為最小單位（units），避免浮點誤差。
-// - 1 U = NT$1；折抵只接受整數 U。
-// - 發放／扣抵皆以 deterministic event id 保證冪等。
+// UBee 歷史 U幣結算相容層：不新增獎勵或折抵保留；原有帳本及歷史訂單保護不變。
 // =====================================================
-const UBEE_UCOIN = Object.freeze({
-  version:'ucoin-v1-20261001',
-  unitsPerCoin:10,
-  expiryDays:180,
-  orderCompletedUnits:5,
-  firstOrderBonusUnits:10,
-  ratingUnits:5,
-  redemptionRateTwd:1,
-  redemptionServicePercent:0.20,
-  orderRedemptionCapTwd:20,
-});
-
-const UBEE_UCOIN_COLLECTIONS = Object.freeze({
-  wallets:'uCoinWallets',
-  transactions:'uCoinTransactions',
-  checkins:'uCoinCheckins',
-});
+const UBEE_UCOIN = Object.freeze({unitsPerCoin:10});
+const UBEE_UCOIN_COLLECTIONS = Object.freeze({wallets:'uCoinWallets',transactions:'uCoinTransactions'});
 
 function uCoinSafeUnits(value) {
   return Math.max(0, Math.floor(Number(value || 0)));
@@ -683,168 +649,7 @@ function uCoinEventId(customerId, eventKey) {
     .digest('hex');
 }
 
-function serializeUCoinWallet(wallet = {}) {
-  const availableUnits = uCoinSafeUnits(wallet.availableUnits);
-  const reservedUnits = uCoinSafeUnits(wallet.reservedUnits);
-  return {
-    version:UBEE_UCOIN.version,
-    availableUnits,
-    reservedUnits,
-    balance:availableUnits / UBEE_UCOIN.unitsPerCoin,
-    reserved:reservedUnits / UBEE_UCOIN.unitsPerCoin,
-    redemptionWholeCoins:Math.floor(availableUnits / UBEE_UCOIN.unitsPerCoin),
-    lifetimeEarnedUnits:uCoinSafeUnits(wallet.lifetimeEarnedUnits),
-    lifetimeUsedUnits:uCoinSafeUnits(wallet.lifetimeUsedUnits),
-  };
-}
-
-async function grantUCoin(customerId, units, type, eventKey, title, metadata = {}) {
-  const safeCustomerId = String(customerId || '').trim();
-  const safeUnits = uCoinSafeUnits(units);
-  if (!safeCustomerId || safeUnits <= 0 || !eventKey) return { granted:false };
-  const eventId = uCoinEventId(safeCustomerId, eventKey);
-  const walletRef = db.collection(UBEE_UCOIN_COLLECTIONS.wallets).doc(safeCustomerId);
-  const eventRef = db.collection(UBEE_UCOIN_COLLECTIONS.transactions).doc(eventId);
-  const nowMs = Date.now();
-  let balanceUnits = 0;
-  let granted = false;
-  await db.runTransaction(async tx => {
-    const [eventDoc, walletDoc] = await Promise.all([tx.get(eventRef), tx.get(walletRef)]);
-    const wallet = walletDoc.exists ? walletDoc.data() || {} : {};
-    balanceUnits = uCoinSafeUnits(wallet.availableUnits);
-    if (eventDoc.exists) return;
-    balanceUnits += safeUnits;
-    granted = true;
-    tx.set(eventRef, {
-      customerId:safeCustomerId,
-      type:String(type || 'reward'),
-      eventKey:String(eventKey),
-      title:String(title || '獲得 U幣'),
-      deltaUnits:safeUnits,
-      remainingUnits:safeUnits,
-      balanceUnitsAfter:balanceUnits,
-      orderId:String(metadata.orderId || ''),
-      expiresAtMs:nowMs + UBEE_UCOIN.expiryDays * 86400000,
-      metadata,
-      createdAtMs:nowMs,
-      createdAt:admin.firestore.FieldValue.serverTimestamp(),
-    });
-    tx.set(walletRef, {
-      customerId:safeCustomerId,
-      availableUnits:balanceUnits,
-      reservedUnits:uCoinSafeUnits(wallet.reservedUnits),
-      lifetimeEarnedUnits:uCoinSafeUnits(wallet.lifetimeEarnedUnits) + safeUnits,
-      lifetimeUsedUnits:uCoinSafeUnits(wallet.lifetimeUsedUnits),
-      updatedAtMs:nowMs,
-      updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-    }, { merge:true });
-  });
-  return { granted, units:safeUnits, balanceUnits };
-}
-
-// 首單 U幣資格不依賴會員等級：唯讀歷史 Growth 完單數，寫入獨立 U幣資格事件。
-// 每筆訂單以固定事件鍵判定一次；重試時仍可重放首單資格而不會雙重入帳。
-async function recordUCoinCustomerCompletedOrder(customerId, orderId) {
-  const c=String(customerId||'').trim(),o=String(orderId||'').trim().toUpperCase();
-  if(!c||!o)return {recorded:false,firstOrder:false};
-  const eventKey=crypto.createHash('sha256').update(`${c}:${o}`).digest('hex');
-  const eventRef=db.collection('uCoinCustomerOrderEvents').doc(eventKey);
-  const counterRef=db.collection('uCoinCustomerOrderProgress').doc(c);
-  const legacyRef=db.collection(UBEE_GROWTH_COLLECTIONS.profiles).doc(getGrowthProfileId('customer',c));
-  return db.runTransaction(async tx=>{
-    const [evt,counter,legacy]=await Promise.all([tx.get(eventRef),tx.get(counterRef),tx.get(legacyRef)]);
-    if(evt.exists)return {recorded:false,duplicate:true,firstOrder:evt.data()?.firstOrder===true};
-    const oldCount=Number(legacy.exists?legacy.data()?.completedOrders:0);
-    const newCount=Number(counter.exists?counter.data()?.completedOrders:0);
-    const completed=Math.max(0,Number.isFinite(oldCount)?Math.floor(oldCount):0,
-      Number.isFinite(newCount)?Math.floor(newCount):0);
-    const firstOrder=completed===0,nowMs=Date.now();
-    tx.set(eventRef,{customerId:c,orderId:o,firstOrder,createdAtMs:nowMs,
-      createdAt:admin.firestore.FieldValue.serverTimestamp()});
-    tx.set(counterRef,{customerId:c,completedOrders:completed+1,updatedAtMs:nowMs,
-      updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
-    return {recorded:true,firstOrder,completedOrders:completed+1};
-  });
-}
-
-async function processUCoinCompletedOrder(order = {}) {
-  const customerId=String(order.customerId||order.userId||'').trim();
-  const orderId=String(order.id||order.orderId||'').trim().toUpperCase();
-  if(!customerId||!orderId||!isGrowthValidCompletedOrder(order))return {rewarded:false};
-  let completed={granted:false},firstOrder={granted:false};
-  try{
-    completed=await grantUCoin(customerId,UBEE_UCOIN.orderCompletedUnits,
-      'order_completed',`order_completed:${orderId}`,'完成一趟跑腿',{orderId});
-    const eligibility=await recordUCoinCustomerCompletedOrder(customerId,orderId);
-    if(eligibility.firstOrder===true){
-      firstOrder=await grantUCoin(customerId,UBEE_UCOIN.firstOrderBonusUnits,
-        'first_order_bonus',`first_order:${customerId}`,'首次跑腿加贈',{orderId});
-    }
-    return {rewarded:completed.granted||firstOrder.granted,completed,firstOrder};
-  }finally{
-    await finalizeUCoinReservation(order).catch(e=>console.warn('U coin reservation finalize:',e?.message||e));
-  }
-}
-
-async function reconcileExpiredUCoin(customerId) {
-  const safeCustomerId = String(customerId || '').trim();
-  if (!safeCustomerId) return { expiredUnits:0 };
-  const walletRef = db.collection(UBEE_UCOIN_COLLECTIONS.wallets).doc(safeCustomerId);
-  const creditsQuery = db.collection(UBEE_UCOIN_COLLECTIONS.transactions)
-    .where('customerId', '==', safeCustomerId)
-    .limit(500);
-  const nowMs = Date.now();
-  let expiredUnits = 0;
-  await db.runTransaction(async tx => {
-    const [walletDoc, creditsSnap] = await Promise.all([tx.get(walletRef), tx.get(creditsQuery)]);
-    const wallet = walletDoc.exists ? walletDoc.data() || {} : {};
-    // 有訂單保留額時暫緩到期結算，避免把已鎖定給訂單的點數誤當成可用點數扣除。
-    if (uCoinSafeUnits(wallet.reservedUnits) > 0) return;
-    let availableToExpire = uCoinSafeUnits(wallet.availableUnits);
-    const expiredCredits = creditsSnap.docs
-      .map(doc => ({ ref:doc.ref, id:doc.id, ...(doc.data() || {}) }))
-      .filter(item => Number(item.deltaUnits || 0) > 0 && uCoinSafeUnits(item.remainingUnits) > 0 && Number(item.expiresAtMs || 0) > 0 && Number(item.expiresAtMs) <= nowMs)
-      .sort((a, b) => Number(a.expiresAtMs || 0) - Number(b.expiresAtMs || 0));
-    for (const credit of expiredCredits) {
-      if (availableToExpire <= 0) break;
-      const amount = Math.min(availableToExpire, uCoinSafeUnits(credit.remainingUnits));
-      if (amount <= 0) continue;
-      availableToExpire -= amount;
-      expiredUnits += amount;
-      tx.set(credit.ref, { remainingUnits:uCoinSafeUnits(credit.remainingUnits) - amount, expiredUnits:uCoinSafeUnits(credit.expiredUnits) + amount, expiredProcessedAtMs:nowMs }, { merge:true });
-      const expiryRef = db.collection(UBEE_UCOIN_COLLECTIONS.transactions).doc(uCoinEventId(safeCustomerId, `expiry:${credit.id}`));
-      tx.set(expiryRef, {
-        customerId:safeCustomerId, type:'expiry', eventKey:`expiry:${credit.id}`, title:'U幣到期',
-        deltaUnits:-amount, sourceCreditId:credit.id, createdAtMs:nowMs,
-        createdAt:admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge:false });
-    }
-    if (expiredUnits > 0) {
-      tx.set(walletRef, {
-        availableUnits:Math.max(0, uCoinSafeUnits(wallet.availableUnits) - expiredUnits),
-        updatedAtMs:nowMs, updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge:true });
-    }
-  });
-  return { expiredUnits };
-}
-
-async function settleLegacyUCoinCustomerReferralReward(inviteeId, orderId) {
-  const safeInviteeId = String(inviteeId || '').trim();
-  if (!safeInviteeId) return { rewarded:false };
-  const referralDoc = await db.collection(UBEE_GROWTH_COLLECTIONS.referrals).doc(`customer_${safeInviteeId}`).get();
-  if (!referralDoc.exists) return { rewarded:false };
-  const referral = referralDoc.data() || {};
-  const inviterId = String(referral.referrerId || '').trim();
-  if (String(referral.status || '') !== 'qualified' || String(referral.referrerType || '') !== 'customer' || !inviterId) return { rewarded:false };
-  const key = `customer_referral:${safeInviteeId}`;
-  const [inviter, invitee] = await Promise.all([
-    grantUCoin(inviterId, 20, 'referral', `${key}:inviter`, '推薦好友完成首趟', { orderId, inviteeId:safeInviteeId }),
-    grantUCoin(safeInviteeId, 20, 'referral', `${key}:invitee`, '好友推薦首趟獎勵', { orderId, inviterId }),
-  ]);
-  return { rewarded:inviter.granted || invitee.granted, inviter, invitee };
-}
-
+// Historical U-coin settlement only; reward issuance and unused wallet/reward helpers retired.
 function applyUCoinDiscountFields(target = {}, source = {}) {
   const discount = Math.max(0, Math.floor(Number(source.uCoinDiscountTwd || 0)));
   if (!discount) return target;
@@ -5986,10 +5791,6 @@ app.post('/api/customer-auth/password/update', requireCustomerAuth, async (req, 
   res.setHeader('Cache-Control', 'no-store');
   try {
     const auth = req.customerAuth;
-    // HF2: Guest Order sessions must never be upgraded through legacy member password APIs.
-    if (auth?.account?.authMode === 'guest_order') {
-      return res.status(403).json({success:false, code:'GUEST_PASSWORD_UPDATE_DISABLED', message:'訪客訂單身分不提供會員密碼設定。'});
-    }
     const nextPassword = String(req.body?.password || '');
     const currentPassword = String(req.body?.currentPassword || '');
     const hash = await hashCustomerPassword(nextPassword, auth.account.phone || '');
@@ -8470,11 +8271,41 @@ function buildCustomerInboxPushPayload(notification){
 }
 function enqueueCustomerPush(tx,customerId,notificationId,account,payload,ttlSeconds){
   const now=Date.now();
-  tx.create(customerPushJobRef(customerId,notificationId),{customerId,notificationId,passwordVersion:Number(account.passwordVersion||1),payload,createdAtMs:now,expiresAtMs:now+ttlSeconds*1000,nextAttemptMs:now,leaseUntilMs:0,attempts:0,targets:null,done:[]});
+  tx.create(customerPushJobRef(customerId,notificationId),{customerId,notificationId,passwordVersion:Number(account.passwordVersion||1),payload,createdAt:admin.firestore.FieldValue.serverTimestamp(),createdAtMs:now,expiresAtMs:now+ttlSeconds*1000,nextAttemptMs:now,leaseUntilMs:0,attempts:0,targets:null,done:[]});
 }
 // C32: at-least-once delivery; never retry a confirmed binding, never redirect a queued event to a new credential version.
 async function recordCustomerPushDelivery(doc,target,patch){
   try{await db.runTransaction(async tx=>{const current=await tx.get(doc.ref);if(current.exists&&String(current.data()?.bindingId||'')===target.bindingId)tx.update(doc.ref,patch);});}catch(_){/* diagnostics must never cause retransmission */}
+}
+function customerPushStatusKey(value){
+  const key=String(value||'').trim().toLowerCase();
+  return ({done:'completed',canceled:'cancelled',heading_to_pickup:'going_to_pickup',heading_to_dropoff:'going_to_dropoff'})[key]||key;
+}
+async function customerPushOrderStillCurrent(job){
+  const p=job.payload||{};
+  if(p.type==='UBEE_CUSTOMER_INBOX'||!p.orderId||!p.status)return true;
+  const doc=await db.collection('orders').doc(String(p.orderId).trim().toUpperCase()).get();
+  if(!doc.exists)return false;
+  const o=doc.data()||{};
+  if(String(o.userId||o.customerId||'')!==job.customerId)return false;
+  if(customerPushStatusKey(o.status)!==customerPushStatusKey(p.status))return false;
+  // Use the explicit transition clock, not GPS / generic updatedAt (which may advance without a state change).
+  const eventVersion=Number(p.statusUpdatedAtMs||0),currentVersion=Number(o.statusUpdatedAtMs||0);
+  if(eventVersion>0&&currentVersion>eventVersion)return false;
+  const eventStop=p.currentDeliveryStopIndex;
+  if(eventStop!==null&&eventStop!==undefined&&o.currentDeliveryStopIndex!==null&&o.currentDeliveryStopIndex!==undefined&&Number(eventStop)!==Number(o.currentDeliveryStopIndex))return false;
+  return true;
+}
+function customerPushTimestampMs(value){
+  if(value&&typeof value.toMillis==='function')return value.toMillis();
+  if(value&&typeof value.seconds==='number')return value.seconds*1000+Number(value.nanoseconds||0)/1000000;
+  return 0;
+}
+function customerPushBindingPredatesJob(job,sub){
+  const jobServer=customerPushTimestampMs(job.createdAt),bindingServer=customerPushTimestampMs(sub.updatedAt);
+  if(jobServer>0&&bindingServer>0)return bindingServer<=jobServer;
+  const bound=Number(sub.updatedAtMs||sub.createdAtMs||0),created=Number(job.createdAtMs||0);
+  return bound>0&&created>0&&bound<=created;
 }
 async function runCustomerPushJob(jobRef){
   const lease=crypto.randomBytes(16).toString('hex');
@@ -8487,18 +8318,21 @@ async function runCustomerPushJob(jobRef){
     const accountRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(job.customerId),accountDoc=await accountRef.get(),account=accountDoc.data()||{};
     if(!accountDoc.exists||String(account.status||'active')!=='active'||Number(account.passwordVersion||1)!==job.passwordVersion){await checkpoint({},true);return {sent,removed,skipped:true};}
     if(job.payload.type==='UBEE_CUSTOMER_INBOX'&&/優惠|活動/.test(String(job.payload.category||''))&&account.preferences?.marketingNotifications!==true){await checkpoint({},true);return {sent,removed,skipped:true};}
+    if(!await customerPushOrderStillCurrent(job)){await checkpoint({},true);return {sent,removed,skipped:true,obsolete:true};}
     const snapshot=await readActiveCustomerPushSubscriptions(job.customerId,account);
-    const targets=job.targets||snapshot.docs.map(d=>({id:d.id,bindingId:String(d.data()?.bindingId||'')}));
+    const targets=job.targets||snapshot.docs.filter(d=>customerPushBindingPredatesJob(job,d.data()||{})).map(d=>({id:d.id,bindingId:String(d.data()?.bindingId||'')}));
     if(!job.targets&&!await checkpoint({targets}))return {sent,removed,skipped:true};
     const done=new Set(job.done||[]),byId=new Map(snapshot.docs.map(d=>[d.id,d]));
     const pending=targets.filter(x=>!done.has(x.id));
     // Bounded concurrency. Persist checkpoints after each batch; expiry caps stale notification retries.
     for(let i=0;i<pending.length;i+=10){
       if(Date.now()>=job.expiresAtMs)break;
+      if(!await customerPushOrderStillCurrent(job)){await checkpoint({},true);return {sent,removed,skipped:true,obsolete:true};}
       if(!await checkpoint({leaseUntilMs:Date.now()+120000,nextAttemptMs:Date.now()+120000}))return {sent,removed,failed:true};
       const results=await Promise.allSettled(pending.slice(i,i+10).map(async target=>{
-        const doc=byId.get(target.id);if(!doc||String(doc.data()?.bindingId||'')!==target.bindingId)return target.id;
+        const doc=byId.get(target.id);if(!doc||String(doc.data()?.bindingId||'')!==target.bindingId||!customerPushBindingPredatesJob(job,doc.data()||{}))return target.id;
         if(!await customerPushSubscriptionAllowed(job.customerId,doc)){await removeStaleCustomerPushSubscription(job.customerId,doc,'stale').catch(()=>false);return target.id;}
+        if(!await customerPushOrderStillCurrent(job))return target.id;
         const sub=normalizeCustomerPushSubscription(doc.data().subscription||doc.data());
         if(!sub){if(await removeStaleCustomerPushSubscription(job.customerId,doc,'invalid').catch(()=>false))removed++;return target.id;}
         try{await webpush.sendNotification(sub,JSON.stringify(job.payload),{TTL:Math.max(1,Math.ceil((job.expiresAtMs-Date.now())/1000)),urgency:'high',timeout:10000});sent++;const diag={lastSentAtMs:Date.now(),lastError:''};if(job.payload.type==='UBEE_CUSTOMER_INBOX')diag.lastNotificationId=job.notificationId;else{diag.lastOrderId=String(job.payload.orderId||'');diag.lastOrderStatus=String(job.payload.status||'');}await recordCustomerPushDelivery(doc,target,diag);return target.id;}
@@ -31190,53 +31024,18 @@ async function saveCustomerOrderWithQuoteLockAttempt(order, quoteRef, operation=
       throw error;
     }
 
-    const customerId = String(order.customerId || order.userId || '').trim();
-    const requestedWhole = Math.max(0, Math.floor(Number(order.uCoinRequestedWhole || 0)));
-    let savedOrder = { ...order, id:orderId };
-    if (customerId && requestedWhole > 0) {
-      const walletRef = db.collection(UBEE_UCOIN_COLLECTIONS.wallets).doc(customerId);
-      const reservationRef = db.collection(UBEE_UCOIN_COLLECTIONS.transactions).doc(uCoinEventId(customerId, `reservation:${orderId}`));
-      const [walletDoc, reservationDoc] = await Promise.all([
-        transaction.get(walletRef),
-        transaction.get(reservationRef),
-      ]);
-      const wallet = walletDoc.exists ? walletDoc.data() || {} : {};
-      const balanceWhole = Math.floor(uCoinSafeUnits(wallet.availableUnits) / UBEE_UCOIN.unitsPerCoin);
-      const baseServiceSubtotal = Math.max(0, Math.round(Number(order.serviceSubtotal || order.serviceTotal || 0)));
-      const platformIncome = Math.max(0, Math.floor(Number(order.platformIncome ?? order.platformFee ?? order.serviceFee ?? 0)));
-      const percentCap = Math.floor(baseServiceSubtotal * UBEE_UCOIN.redemptionServicePercent);
-      const orderCapTwd = Math.max(0, Math.floor(Number(UBEE_UCOIN.orderRedemptionCapTwd || 0)));
-      const redeemedWhole = Math.max(0, Math.min(requestedWhole, balanceWhole, percentCap, platformIncome, orderCapTwd));
-      const redeemedUnits = redeemedWhole * UBEE_UCOIN.unitsPerCoin;
-      if (redeemedUnits > 0 && !reservationDoc.exists) {
-        savedOrder = applyUCoinDiscountFields({ ...savedOrder }, {
-          ...savedOrder,
-          uCoinDiscountTwd:redeemedWhole,
-          uCoinBaseServiceSubtotal:baseServiceSubtotal,
-          uCoinReservationStatus:'reserved',
-        });
-        transaction.set(walletRef, {
-          customerId,
-          availableUnits:uCoinSafeUnits(wallet.availableUnits) - redeemedUnits,
-          reservedUnits:uCoinSafeUnits(wallet.reservedUnits) + redeemedUnits,
-          updatedAtMs:nowMs,
-          updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-        }, { merge:true });
-        transaction.set(reservationRef, {
-          customerId, type:'reservation', eventKey:`reservation:${orderId}`, title:'訂單折抵保留',
-          deltaUnits:0, reservedUnits:redeemedUnits, orderId, createdAtMs:nowMs,
-          createdAt:admin.firestore.FieldValue.serverTimestamp(),
-        });
-      }
+    // New U-coin reservation issuance retired. Historical reservation settlement is retained elsewhere.
+    if(Number(order.uCoinRequestedWhole||0)!==0){
+      const error=new Error('U幣折抵已停止，請重新取得正式報價。');
+      error.code='CUSTOMER_UCOIN_RETIRED';error.statusCode=410;throw error;
     }
-
-    // Only the new customer client supplies this expectation. Legacy clients remain compatible.
-    // A concurrent wallet change must never silently increase the amount after agreement.
+    const savedOrder = { ...order, id:orderId };
+    // Keep the user's confirmed payable total invariant.
     const expectedPayable = Number(order.checkoutExpectedPayableTotal);
     if (order.checkoutExpectedPayableTotal !== undefined &&
         (!Number.isInteger(expectedPayable) || expectedPayable < 0 ||
          Math.round(Number(savedOrder.customerPayableTotal || 0)) !== expectedPayable)) {
-      const conflict = new Error('下單期間費用或 U幣餘額發生變動，尚未建立訂單。請重新確認最新費用。');
+      const conflict = new Error('下單期間費用發生變動，尚未建立訂單。請重新確認最新費用。');
       conflict.code='CHECKOUT_TOTAL_CHANGED';
       conflict.statusCode=409;
       throw conflict;
@@ -32698,6 +32497,8 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
     tag: `ubee-customer-${orderId || 'order'}-${status || 'update'}`,
     orderId,
     status,
+    statusUpdatedAtMs:Number(order.statusUpdatedAtMs||0),
+    currentDeliveryStopIndex:order.currentDeliveryStopIndex==null?null:Number(order.currentDeliveryStopIndex),
   };
 }
 
