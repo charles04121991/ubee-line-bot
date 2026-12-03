@@ -12,7 +12,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
 <!-- UBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261203-customer-v1-7-0-rc6-3-hf4-9-integrated-stability-rc1-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261203-customer-v1-7-0-rc6-3-hf4-9-1-lifecycle-reliability-rc2-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png" rel="icon" sizes="512x512" type="image/png"/>
@@ -22,7 +22,7 @@
 <meta content="UBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="UBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>UBee 跑腿｜HF4.9 Customer Integrated Stability RC1 (TEST)</title>
+<title>UBee 跑腿｜HF4.9.1 Customer Lifecycle Reliability RC2 (TEST)</title>
 <!-- UBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- UBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -6062,7 +6062,11 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
     try{localStorage.setItem(customerScopedKey('ubee_order_identity_name'),name);localStorage.setItem(customerScopedKey('ubee_order_identity_phone'),phone)}catch(_){}
     setBusy(true,'正在建立安全使用身分，完成後會直接繼續送單。');
     try{
-      const data=await rawApi('/api/customer-guest/session',{method:'POST',body:JSON.stringify({name,phone,serviceCity:(typeof selectedServiceCity!=='undefined'?selectedServiceCity:''),agreements:{terms:true,privacy:true,pricing:true,prohibitedTasks:true,agreedAtClient:new Date().toISOString()}})});
+      const establish=async()=>{
+      const attemptKey='ubee_guest_creation_attempt_v1';
+      let guestCreationAttempt=localStorage.getItem(attemptKey);
+      if(!/^[a-f0-9]{64}$/.test(guestCreationAttempt||'')){guestCreationAttempt=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');localStorage.setItem(attemptKey,guestCreationAttempt);}
+      const data=await rawApi('/api/customer-guest/session',{method:'POST',body:JSON.stringify({name,phone,guestCreationAttempt,serviceCity:(typeof selectedServiceCity!=='undefined'?selectedServiceCity:''),agreements:{terms:true,privacy:true,pricing:true,prohibitedTasks:true,agreedAtClient:new Date().toISOString()}})});
       const customer=data.customer||{};
       if(!/^customer_[a-f0-9]{32}$/.test(String(customer.customerId||'')))throw new Error('後端未回傳有效的 Customer ID。');
       // 確保此瀏覽器已真的保存 HttpOnly Session；避免新帳號建立成功卻無法送單。
@@ -6078,6 +6082,9 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
         cookieError.code='CUSTOMER_SESSION_NOT_PERSISTED';
         throw cookieError;
       }
+      localStorage.removeItem(attemptKey);return {customer,confirmedMe};
+      };
+      const {customer,confirmedMe}=await (navigator.locks?.request?navigator.locks.request('ubee-guest-creation',establish):establish());
       promoteGuestLocalContext(customer.customerId);
       if(typeof currentCustomer!=='undefined')currentCustomer=confirmedMe.customer;
       if(typeof userId!=='undefined')userId=String(customer.customerId);
@@ -6085,6 +6092,7 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
       try{localStorage.setItem(customerScopedKey('ubee_order_identity_name'),name);localStorage.setItem(customerScopedKey('ubee_order_identity_phone'),phone);localStorage.removeItem('ubee_order_identity_name:guest');localStorage.removeItem('ubee_order_identity_phone:guest');}catch(_){}
       const resolve=pendingResolve;pendingResolve=pendingReject=null;close();resolve?.(String(customer.customerId));
     }catch(error){
+      if(error.code==='GUEST_ATTEMPT_STALE')localStorage.removeItem('ubee_guest_creation_attempt_v1');
       setBusy(false);setStatus(error.message||'目前無法建立使用身分，請稍後再試。','is-error');
     }
   }
@@ -6752,7 +6760,7 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('UBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261203-customer-v1-7-0-rc6-3-hf4-9-integrated-stability-rc1-test';
+const UBEE_CUSTOMER_RELEASE='20261203-customer-v1-7-0-rc6-3-hf4-9-1-lifecycle-reliability-rc2-test';
 function customerScopedKey(base){return base+':'+(userId||'guest');}
 function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
@@ -6764,15 +6772,22 @@ function redirectToCustomerLogin(){
   if(hadOwner)reloadForCustomerContextChange('home');
 }
 async function customerFetchJson(url,options={}){
-  const {timeoutMs=20000,authPrompt,signal:externalSignal,...fetchOptions}=options;
+  const {timeoutMs=20000,authPrompt,readOnly=false,signal:externalSignal,...fetchOptions}=options;
+  const isRead=readOnly||String(fetchOptions.method||'GET').toUpperCase()==='GET';
   const controller=new AbortController(),abort=()=>controller.abort();
   if(externalSignal?.aborted)abort();else externalSignal?.addEventListener('abort',abort,{once:true});
   const timer=setTimeout(abort,timeoutMs);
   try{
     const response=await fetch(url,{...fetchOptions,credentials:'include',cache:fetchOptions.cache||'no-store',headers:{Accept:'application/json',...(fetchOptions.body?{'Content-Type':'application/json'}:{}),...(fetchOptions.headers||{})},signal:controller.signal});
     let data;try{data=await response.json()}catch(error){if(controller.signal.aborted)throw error;const e=new Error('伺服器暫時無法回傳有效資料，請稍後再試。');e.status=response.status;e.code='CUSTOMER_API_INVALID_RESPONSE';throw e;}return {response,data};
-  }catch(error){if(controller.signal.aborted){const e=new Error(String(fetchOptions.method||'GET').toUpperCase()==='GET'?'讀取逾時，請稍後再試。':'操作結果尚未確認，請先查詢原操作結果，勿重複送出。');e.code='CUSTOMER_API_TIMEOUT';throw e;}if(error instanceof TypeError){const e=new Error(String(fetchOptions.method||'GET').toUpperCase()==='GET'?'網路連線異常，請稍後再試。':'網路中斷，操作結果尚未確認；請先查詢原操作。');e.code='CUSTOMER_API_NETWORK';throw e;}throw error;}
+  }catch(error){if(controller.signal.aborted){const e=new Error(isRead?'讀取逾時，請稍後再試。':'操作結果尚未確認，請先查詢原操作結果，勿重複送出。');e.code='CUSTOMER_API_TIMEOUT';throw e;}if(error instanceof TypeError){const e=new Error(isRead?'網路連線異常，請稍後再試。':'網路中斷，操作結果尚未確認；請先查詢原操作。');e.code='CUSTOMER_API_NETWORK';throw e;}throw error;}
   finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',abort);}
+}
+// JSON-only legacy call sites retain their response.ok/json contract; timeout includes body parsing.
+async function customerTimedJsonResponse(url,options={}){
+  const readOnly=/^\/api\/(?:address\/|map-route(?:\?|$)|customer\/current-location(?:\?|$))/.test(url);
+  const {response,data}=await customerFetchJson(url,{readOnly,...options});
+  return {ok:response.ok,status:response.status,headers:response.headers,json:async()=>data};
 }
 async function customerApiFetch(url,options={}){
   const owner=userId;
@@ -8066,7 +8081,7 @@ async function refreshTrackingRoute(
 
 
     const res =
-      await fetch(
+      await customerTimedJsonResponse(
         '/api/map-route',
         {
           method:'POST',
@@ -8592,7 +8607,7 @@ async function refreshRoutePreview(){
   const requestId = ++routeRequestSequence;
 
   try{
-    const res = await fetch('/api/map-route', {
+    const res = await customerTimedJsonResponse('/api/map-route', {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
       cache:'no-store',
@@ -9607,7 +9622,7 @@ async function syncCurrentLocationHomeUi(lat,lng,epoch=customerLocationEpoch){
   currentLocationUiSyncEpoch=epoch;
   const task=(async()=>{
     try{
-      const response=await fetch('/api/customer/current-location',{
+      const response=await customerTimedJsonResponse('/api/customer/current-location',{
         method:'POST',credentials:'include',
         headers:{'Content-Type':'application/json'},cache:'no-store',
         body:JSON.stringify({lat:latitude,lng:longitude})
@@ -10451,10 +10466,12 @@ function goPrev(){
 }
 
 async function customerDraftOperationFingerprint(payload,approved){
-  const ignored=new Set(['quoteId','quotedAtMs','quoteExpiresAtMs','clientSubmittedAtMs','estimatedCompletionMinutes','dynamicPricingFee','fareMode','locationConfirmed','pickupLat','pickupLng','dropoffLat','dropoffLng','dropoff2Lat','dropoff2Lng','pickupPlaceId','dropoffPlaceId','dropoff2PlaceId']);
-  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>!ignored.has(k)).sort().map(k=>[k,canonical(v[k])])):v;
-  const stable=Object.fromEntries(Object.entries(payload).filter(([k])=>!ignored.has(k)));
-  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical({payload:stable,approved:{base:approved.base,advance:approved.advance,payable:approved.payable}}))));
+  const excluded=new Set(['idempotencyKey','quoteId','quotedAtMs','quoteExpiresAtMs','clientSubmittedAtMs','dynamicPricingFee','fareMode','estimatedCompletionMinutes','userId','customerId','customerMemberNumber','customerName','customerPhone','uCoinRedeemWhole']);
+  // JSON round-trip makes undefined and non-finite numbers match the HTTP JSON body.
+  const wire=JSON.parse(JSON.stringify({...payload,checkoutExpectedPayableTotal:approved.payable}));
+  const sort=v=>Array.isArray(v)?v.map(sort):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;
+  const stable=Object.fromEntries(Object.entries(wire).filter(([k])=>!excluded.has(k)));
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(sort(stable))));
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
 }
 function getPayload(){
@@ -14150,7 +14167,7 @@ async function initPage(options = {}){
 
     window.UBeeCustomerAuthHost?.hide();setSubmitButton('確認並建立任務',false);
     ensureCustomerInitialLocationGate();customerPageInitialized=true;return true;
-  }catch(error){console.error('UBee 用戶端初始化失敗：',error);setSubmitButton('系統暫時無法連線',true);showUBeeCustomerNativeAlert?.(error.message||'UBee 暫時無法連線，請稍後再試。');return false}
+  }catch(error){customerPageInitialized=false;console.error('UBee 用戶端初始化失敗：',error);setSubmitButton('系統暫時無法連線',true);if(!options.silent)showUBeeCustomerNativeAlert?.(error.message||'UBee 暫時無法連線，請稍後再試。');return false}
 }
 
 async function initCachedOrder(){
@@ -14666,16 +14683,22 @@ showOnlyStep(1);
 
 let ubeeCustomerRuntimeStarted = false;
 
-async function activateUBeeCustomerRuntime(options = {}){
+let customerRuntimeActivation=null;
+function activateUBeeCustomerRuntime(options={}){
+  if(customerRuntimeActivation)return customerRuntimeActivation;
+  customerRuntimeActivation=activateUBeeCustomerRuntimeOnce(options).finally(()=>{customerRuntimeActivation=null;});
+  return customerRuntimeActivation;
+}
+async function activateUBeeCustomerRuntimeOnce(options = {}){
   const ready = await initPage({
-    mode:options.mode || 'welcome'
+    mode:options.mode || 'welcome',silent:options.silent===true
   });
 
   if(!ready) return false;
 
   if(!ubeeCustomerRuntimeStarted){
-    ubeeCustomerRuntimeStarted = true;
     await UBeeEnhancements.init();
+    ubeeCustomerRuntimeStarted = true;
     if(window.UBeePrimaryNavigation?.hasUserNavigated?.())return true;
     if(getInitialOpenAction()){handleInitialOpenAction();return true;}
     if(currentCustomer?.customerId&&!new URLSearchParams(location.search).has('orderId')&&!new URLSearchParams(location.search).has('notificationId'))await initCachedOrder();
@@ -14728,7 +14751,7 @@ async function activateUBeeCustomerRuntime(options = {}){
   return true;
 }
 
-activateUBeeCustomerRuntime();
+activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢復',error));
 
 /* =========================================================
    UBee 客人端｜行動網路受阻／斷線韌性層 2026-07-20
@@ -14789,14 +14812,13 @@ activateUBeeCustomerRuntime();
 
   async function checkBackend(){
     if(!navigator.onLine){ backendReachable=false; return false; }
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),5000);
     try{
-      const controller = new AbortController();
-      const timer = setTimeout(()=>controller.abort(),5000);
       const res = await fetch('/api/health?t='+Date.now(),{cache:'no-store',signal:controller.signal});
-      clearTimeout(timer);
       backendReachable = !!res.ok;
       return backendReachable;
-    }catch(e){ backendReachable=false; return false; }
+    }catch(e){ backendReachable=false; return false; }finally{clearTimeout(timer);}
   }
 
   window.UBeeCustomerCheckBackend = checkBackend;
@@ -14809,6 +14831,10 @@ activateUBeeCustomerRuntime();
         setCreateOrderNetworkLock(true);
         reconnectTimer = setTimeout(recover,5000);
         return;
+      }
+      if(!customerPageInitialized||!ubeeCustomerRuntimeStarted){
+        try{if(!await activateUBeeCustomerRuntime({silent:true}))throw new Error('初始化尚未完成');}
+        catch(error){setCreateOrderNetworkLock(true);showStatus('系統正在重新連線並恢復初始化。');reconnectTimer=setTimeout(recover,5000);return;}
       }
       setCreateOrderNetworkLock(false);
       hideStatus();
@@ -14826,6 +14852,7 @@ activateUBeeCustomerRuntime();
     showStatus('目前行動網路／網際網路連線受阻。已存在的訂單不會消失；請勿重複下單，恢復連線後會自動同步。');
   });
   window.addEventListener('online',recover);
+  setTimeout(()=>{if(!customerPageInitialized||!ubeeCustomerRuntimeStarted)recover();},5000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden && navigator.onLine) recover(); });
 
   // 在既有 createOrder 外再加一道斷線防護，避免 POST 結果不明時重複建立訂單。
@@ -16265,7 +16292,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   function status(id,text='',error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle('error',!!error)}
   function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]))}
   function cleanPhone(value){return String(value||'').replace(/\D/g,'').slice(0,10)}
-  function validPoint(point){return point&&Number.isFinite(Number(point.lat))&&Number.isFinite(Number(point.lng))&&Number(point.lat)>=-90&&Number(point.lat)<=90&&Number(point.lng)>=-180&&Number(point.lng)<=180}
+  function validPoint(point){return point&&point.lat!=null&&point.lng!=null&&String(point.lat).trim()!==''&&String(point.lng).trim()!==''&&Number.isFinite(Number(point.lat))&&Number.isFinite(Number(point.lng))&&Number(point.lat)>=-90&&Number(point.lat)<=90&&Number(point.lng)>=-180&&Number(point.lng)<=180}
   function getUserId(){
     return String(userId || currentCustomer?.customerId || '').trim();
   }
@@ -16325,8 +16352,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     setHomeMode('form');
     return true;
   }
+  let addressSearchGeneration=0,addressSearchController=null;
+  function invalidateAddressSearch(){++addressSearchGeneration;addressSearchController?.abort();addressSearchController=null;clearTimeout(state.searchTimer);state.searchItems=[];}
   function showPage(name){
     const previous=state.page;
+    if(previous==='search'&&name!=='search')invalidateAddressSearch();
     state.page=name;
     if(!['stores','storeDetail'].includes(name)) document.body.classList.remove('ubee-store-active');
     root.querySelectorAll('.flow-page').forEach(page=>page.classList.toggle('active',page.dataset.page===name));
@@ -16718,6 +16748,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   function openAddress(target){
+    invalidateAddressSearch();
     state.addressTarget=target;
     state.searchItems=[];
     state.quickAddressTab='saved';
@@ -16830,30 +16861,36 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   async function searchAddress(query){
+    invalidateAddressSearch();const generation=addressSearchGeneration,target=state.addressTarget;
+    const controller=new AbortController();addressSearchController=controller;
+    const current=()=>generation===addressSearchGeneration&&state.page==='search'&&state.addressTarget===target;
     const q=String(query||'').trim();
     if(q.length<2){$('flowSearchResultsSection').hidden=true;$('flowQuickAddresses').hidden=false;$('flowSearchResults').innerHTML='';status('flowSearchStatus',q.length===1?'再輸入 1 個字即可搜尋地址。':'');return}
     status('flowSearchStatus','');$('flowSearchResultsSection').hidden=false;$('flowQuickAddresses').hidden=true;$('flowSearchResults').innerHTML='<div class="flow-empty">正在搜尋地址…</div>';
     try{
       const ref=state.pickup||state.dropoff||{};
-      const response=await fetch('/api/address/search',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({input:q,lat:ref.lat,lng:ref.lng,sessionToken:state.searchSession})});
+      const response=await customerTimedJsonResponse('/api/address/search',{signal:controller.signal,method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({input:q,lat:ref.lat,lng:ref.lng,sessionToken:state.searchSession})});
       const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'地址搜尋失敗');
+      if(!current())return;
       state.searchItems=Array.isArray(data.predictions)?data.predictions:[];
       $('flowSearchResults').innerHTML=state.searchItems.length?state.searchItems.map((item,index)=>`<button class="flow-result" type="button" data-prediction="${index}"><span class="flow-result-icon">⌖</span><span><strong>${escapeHtml(item.mainText||item.description||'')}</strong><small>${escapeHtml(item.secondaryText||'')}</small></span><span>›</span></button>`).join(''):'<div class="flow-empty">找不到符合的地址</div>';
-    }catch(error){$('flowSearchResults').innerHTML=`<div class="flow-empty">${escapeHtml(error.message||'地址搜尋失敗，請稍後再試')}</div>`}
+    }catch(error){if(!current())return;$('flowSearchResults').innerHTML=`<div class="flow-empty">${escapeHtml(error.message||'地址搜尋失敗，請稍後再試')}</div>`}
   }
 
   async function choosePrediction(index){
     const item=state.searchItems[Number(index)];if(!item)return;
+    const generation=addressSearchGeneration,target=state.addressTarget,current=()=>generation===addressSearchGeneration&&state.page==='search'&&state.addressTarget===target;
     setLoading(true,'正在讀取地址…');
-    try{const response=await fetch('/api/address/detail',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({placeId:item.placeId,sessionToken:state.searchSession})});const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'地址讀取失敗');status('flowSearchStatus','');openDetail(data.address||{})}catch(error){status('flowSearchStatus',error.message||'地址讀取失敗，請重新搜尋。',true)}finally{setLoading(false)}
+    try{const response=await customerTimedJsonResponse('/api/address/detail',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({placeId:item.placeId,sessionToken:state.searchSession})});const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'地址讀取失敗');if(!current())return;status('flowSearchStatus','');openDetail(data.address||{})}catch(error){if(current())status('flowSearchStatus',error.message||'地址讀取失敗，請重新搜尋。',true)}finally{setLoading(false)}
   }
 
   async function useCurrentLocation(){
     if(!navigator.geolocation){status('flowSearchStatus','此裝置無法使用定位功能，請改用地址搜尋。',true);return}
+    const generation=addressSearchGeneration,target=state.addressTarget,current=()=>generation===addressSearchGeneration&&state.page==='search'&&state.addressTarget===target;
     setLoading(true,'正在取得目前位置…');
     navigator.geolocation.getCurrentPosition(async position=>{
-      try{const lat=Number(position.coords.latitude),lng=Number(position.coords.longitude);const response=await fetch('/api/address/reverse-geocode',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({lat,lng})});const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'目前位置轉換失敗');status('flowSearchStatus','');openDetail({...data.address,lat,lng})}catch(error){status('flowSearchStatus',error.message||'無法讀取目前位置，請改用地址搜尋。',true)}finally{setLoading(false)}
-    },()=>{setLoading(false);status('flowSearchStatus','無法取得目前位置，請改用地址搜尋。',true)},{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
+      try{const lat=Number(position.coords.latitude),lng=Number(position.coords.longitude);const response=await customerTimedJsonResponse('/api/address/reverse-geocode',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({lat,lng})});const data=await response.json().catch(()=>({}));if(!response.ok||!data.success)throw new Error(data.message||data.error||'目前位置轉換失敗');if(!current())return;status('flowSearchStatus','');openDetail({...data.address,lat,lng})}catch(error){if(current())status('flowSearchStatus',error.message||'無法讀取目前位置，請改用地址搜尋。',true)}finally{setLoading(false)}
+    },()=>{setLoading(false);if(current())status('flowSearchStatus','無法取得目前位置，請改用地址搜尋。',true)},{enableHighAccuracy:true,timeout:12000,maximumAge:30000});
   }
 
   function openDetail(base){
@@ -16886,7 +16923,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     if(input.length<6)return null;
     const normalize=value=>String(value||'').replace(/[\s,，、]/g,'').toLowerCase();
     try{
-      const search=await fetch('/api/address/search',{
+      const search=await customerTimedJsonResponse('/api/address/search',{
         method:'POST',credentials:'include',cache:'no-store',
         headers:{'Content-Type':'application/json','Accept':'application/json'},
         body:JSON.stringify({input})
@@ -16897,15 +16934,15 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         normalize(item.description)===normalize(input)&&item.placeId
       );
       if(!exact)return null;
-      const detail=await fetch('/api/address/detail',{
+      const detail=await customerTimedJsonResponse('/api/address/detail',{
         method:'POST',credentials:'include',cache:'no-store',
         headers:{'Content-Type':'application/json','Accept':'application/json'},
         body:JSON.stringify({placeId:exact.placeId})
       });
       if(!detail.ok)return null;
       const payload=await detail.json().catch(()=>({}));
-      const lat=Number(payload.address?.lat),lng=Number(payload.address?.lng);
-      return Number.isFinite(lat)&&Number.isFinite(lng)&&Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat,lng}:null;
+      const lat=payload.address?.lat,lng=payload.address?.lng;
+      return validPoint({lat,lng})&&Number.isFinite(Number(lat))&&Number.isFinite(Number(lng))&&Math.abs(lat)<=90&&Math.abs(lng)<=180?{lat:Number(lat),lng:Number(lng)}:null;
     }catch(_){return null}
   }
 
@@ -16921,10 +16958,10 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const norm=value=>String(value||'').trim().replace(/\s+/g,'').toLowerCase();
       if(norm(address)===norm(state.pickup?.address)||norm(address)===norm(state.dropoff?.address)){status('flowDetailStatus','送達點 2 不可與取件地點或送達點 1 相同。',true);return}
     }
-    let lat=Number(base.lat),lng=Number(base.lng);if(!validPoint({lat,lng})){try{const point=await geocodeAddress(address);lat=point?.lat??null;lng=point?.lng??null}catch(_){lat=null;lng=null}}
+    const edited=address!==String(base.address||base.formattedAddress||'').trim();let lat=edited?null:base.lat,lng=edited?null:base.lng;if(!validPoint({lat,lng})){try{const point=await geocodeAddress(address);lat=point?.lat??null;lng=point?.lng??null}catch(_){lat=null;lng=null}}
     const copy=homeServiceCopy[state.service]||homeServiceCopy.send;
     const defaultLabel=state.addressTarget==='pickup'?copy.pickupLabel:state.addressTarget==='dropoff2'?'送達點 2':copy.dropoffLabel;
-    const item={label:String($('flowDetailLabel').value||'').trim()||defaultLabel,address,formattedAddress:address,addressDetail:String($('flowDetailNote').value||'').trim(),contactName,phone,placeId:String(base.placeId||''),city:String(base.city||''),district:String(base.district||''),lat:validPoint({lat,lng})?Number(lat):null,lng:validPoint({lat,lng})?Number(lng):null};
+    const item={label:String($('flowDetailLabel').value||'').trim()||defaultLabel,address,formattedAddress:address,addressDetail:String($('flowDetailNote').value||'').trim(),contactName,phone,placeId:edited?'':String(base.placeId||''),city:edited?'':String(base.city||''),district:edited?'':String(base.district||''),lat:validPoint({lat,lng})?Number(lat):null,lng:validPoint({lat,lng})?Number(lng):null};
     if(state.addressTarget==='pickup'){
       state.pickup=item;
       if(state.service==='queue'){state.dropoff={...item,label:'現場完成',_autoQueue:true};state.dropoff2=null;}
@@ -17299,7 +17336,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       try{lastRouteData=synthetic}catch(_){ }
       return synthetic;
     }
-    const response=await fetch('/api/map-route',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({
+    const response=await customerTimedJsonResponse('/api/map-route',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({
       pickup:p.address,pickupAddress:p.address,pickupPlaceId:p.placeId||'',pickupLat:p.lat,pickupLng:p.lng,
       dropoff:d.address,dropoffAddress:d.address,dropoffPlaceId:d.placeId||'',dropoffLat:d.lat,dropoffLng:d.lng,
       dropoff2:d2.address||'',dropoff2Address:d2.address||'',dropoff2PlaceId:d2.placeId||'',dropoff2Lat:d2.lat??null,dropoff2Lng:d2.lng??null
@@ -18177,7 +18214,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowTaskNext').addEventListener('click',()=>{if(!validateTask())return;syncLegacy();updateHome();setTiming(state.timing);setSpeed(state.speed);showPage('options')});
     $('flowTimingList').addEventListener('click',event=>{const btn=event.target.closest('[data-timing]');if(btn)setTiming(btn.dataset.timing)});$('flowSpeedList').addEventListener('click',event=>{const btn=event.target.closest('[data-speed]');if(btn)setSpeed(btn.dataset.speed)});$('flowOptionsNext').addEventListener('click',()=>{if(validateOptions())openConfirm()});
     $('flowSubmitOrder').addEventListener('click',submitOrder);$('flowRetryQuote').addEventListener('click',()=>{if(!state.submitting)void openConfirm()});$('flowSummaryList').addEventListener('click',event=>{const btn=event.target.closest('[data-summary-go]');if(btn)showPage(btn.dataset.summaryGo)});
-    $('flowAddressSearch').addEventListener('input',event=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>searchAddress(event.target.value),350)});$('flowAddressSearch').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(state.searchTimer);searchAddress(event.currentTarget.value)}});$('flowSearchClear').addEventListener('click',()=>{$('flowAddressSearch').value='';state.searchItems=[];status('flowSearchStatus','');$('flowSearchResultsSection').hidden=true;$('flowQuickAddresses').hidden=false;$('flowSearchResults').innerHTML='';setQuickAddressTab(state.quickAddressTab)});$('flowUseCurrentLocation').addEventListener('click',useCurrentLocation);root.querySelectorAll('[data-address-tab]').forEach(btn=>btn.addEventListener('click',()=>setQuickAddressTab(btn.dataset.addressTab)));
+    $('flowAddressSearch').addEventListener('input',event=>{invalidateAddressSearch();$('flowSearchResults').innerHTML='';const query=event.target.value;state.searchTimer=setTimeout(()=>searchAddress(query),350)});$('flowAddressSearch').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(state.searchTimer);searchAddress(event.currentTarget.value)}});$('flowSearchClear').addEventListener('click',()=>{invalidateAddressSearch();$('flowAddressSearch').value='';state.searchItems=[];status('flowSearchStatus','');$('flowSearchResultsSection').hidden=true;$('flowQuickAddresses').hidden=false;$('flowSearchResults').innerHTML='';setQuickAddressTab(state.quickAddressTab)});$('flowUseCurrentLocation').addEventListener('click',useCurrentLocation);root.querySelectorAll('[data-address-tab]').forEach(btn=>btn.addEventListener('click',()=>setQuickAddressTab(btn.dataset.addressTab)));
     $('flowSearchResults').addEventListener('click',event=>{const btn=event.target.closest('[data-prediction]');if(btn)choosePrediction(btn.dataset.prediction)});['flowSavedAddresses','flowRecentAddresses'].forEach(id=>$(id).addEventListener('click',event=>{const btn=event.target.closest('[data-address-list]');if(!btn)return;const list=btn.dataset.addressList==='saved'?state.savedAddresses:state.recentAddresses;openDetail(list[Number(btn.dataset.index)]||{})}));
     $('flowUseProfileName').addEventListener('click',()=>{$('flowDetailName').value=String(currentCustomer?.name || '')});$('flowUseOtherPhone').addEventListener('click',()=>{const other=state.addressTarget==='pickup'?state.dropoff:state.addressTarget==='dropoff2'?(state.dropoff||state.pickup):state.pickup;if(other?.phone)$('flowDetailPhone').value=other.phone});$('flowSaveDetail').addEventListener('click',saveDetail);
     $('customerOrdersMore')?.addEventListener('click',async event=>{
@@ -19001,7 +19038,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   async function savePushSubscription(subscription){
-    const response = await fetch(PUSH_ENDPOINT,{
+    const response = await customerTimedJsonResponse(PUSH_ENDPOINT,{
       method:'POST',
       credentials:'include',
       cache:'no-store',
@@ -19031,7 +19068,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const registration = await customerScopedRegistration();
       let subscription = await registration.pushManager.getSubscription();
       if(!subscription){
-        const keyResponse = await fetch('/api/web-push/public-key',{credentials:'include',cache:'no-store'});
+        const keyResponse = await customerTimedJsonResponse('/api/web-push/public-key',{credentials:'include',cache:'no-store'});
         const keyData = await keyResponse.json().catch(() => ({}));
         if(!keyResponse.ok || !keyData.publicKey) throw new Error(keyData.message || '通知金鑰尚未設定。');
         subscription = await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64ToUint8Array(keyData.publicKey)});
@@ -19041,7 +19078,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         const legacy=(await navigator.serviceWorker.getRegistrations()).find(reg=>new URL(reg.scope).pathname==='/'&&reg.active&&['/ubee-customer-sw.js','/ubee-web-push-sw.js'].includes(new URL(reg.active.scriptURL).pathname));
         const old=await legacy?.pushManager.getSubscription();
         if(old&&old.endpoint!==subscription.endpoint){
-          const result=await fetch(PUSH_ENDPOINT,{method:'DELETE',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:old.endpoint})});
+          const result=await customerTimedJsonResponse(PUSH_ENDPOINT,{method:'DELETE',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint:old.endpoint})});
           if(!result.ok)console.warn('舊客戶推播綁定尚未移除');
         }
       }catch(e){console.warn('舊客戶推播遷移待確認',e);}
@@ -19063,7 +19100,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const subscription = await currentPushSubscription();
       const legacy=(await navigator.serviceWorker.getRegistrations()).find(reg=>new URL(reg.scope).pathname==='/'&&reg.active&&['/ubee-customer-sw.js','/ubee-web-push-sw.js'].includes(new URL(reg.active.scriptURL).pathname));
       const old=await legacy?.pushManager.getSubscription();
-      for(const endpoint of new Set([subscription?.endpoint,old?.endpoint].filter(Boolean))){const response=await fetch(PUSH_ENDPOINT,{method:'DELETE',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint})});if(!response.ok)throw Error('通知設定尚未由後端確認關閉。');}
+      for(const endpoint of new Set([subscription?.endpoint,old?.endpoint].filter(Boolean))){const response=await customerTimedJsonResponse(PUSH_ENDPOINT,{method:'DELETE',credentials:'include',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({endpoint})});if(!response.ok)throw Error('通知設定尚未由後端確認關閉。');}
       if(subscription&&!await subscription.unsubscribe())throw Error('本裝置通知訂閱尚未完成解除。');
       window.__UBEE_REFRESH_PUSH_SETTING__?.();
       return true;
@@ -19081,7 +19118,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   window.UBeeCustomerPush = Object.freeze({
     enable: enableCustomerPush,
     disable: disableCustomerPush,
-    getSubscription: currentPushSubscription
+    getSubscription: currentPushSubscription,
+    async isBound(){if(!userId)return false;const sub=await currentPushSubscription();if(!sub)return false;const result=await customerApiFetch('/api/customer/push-subscription/status',{method:'POST',body:JSON.stringify({endpoint:sub.endpoint})});return result.enabled===true;}
   });
 
   async function openPushOrderFromUrl(){
@@ -21607,10 +21645,8 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
     const permission = Notification.permission;
 
     if(permission === 'granted'){
-      setSwitch(toggle,true);
-      toggle.dataset.state = 'granted';
-      copy.textContent = '系統已允許 UBee 在這台裝置傳送推播';
-      if(help) help.textContent = '系統通知已開啟；如需關閉，請到手機的 UBee 通知設定調整。';
+      try{const bound=await window.UBeeCustomerPush?.isBound?.();setSwitch(toggle,!!bound);toggle.dataset.state=bound?'granted':'unbound';copy.textContent=bound?'系統已允許 UBee 在這台裝置傳送推播':'本裝置尚未完成訂單通知綁定';if(help)help.textContent=bound?'如需關閉，請到手機的 UBee 通知設定調整。':'請開啟右側開關，重新綁定目前訂單憑證。';}
+      catch(e){setSwitch(toggle,false);toggle.dataset.state='unknown';copy.textContent='通知綁定暫時無法確認，請稍後再試。';}
       return;
     }
 
@@ -21656,6 +21692,7 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
       return;
     }
     if(Notification.permission === 'granted'){
+      try{if(!await window.UBeeCustomerPush?.isBound?.()){await enableSystemNotification();return;}}catch(e){showSaved('通知綁定暫時無法確認，請稍後再試。');return;}
       showSaved('如需關閉推播，請到手機的 UBee 通知設定調整');
       await refreshPermissionState();
       return;
@@ -22874,11 +22911,11 @@ body.ubee-v17-large-my-text #productionOrderFlow .ubee-v17-native-page .ubee-v17
 </style>
 <dialog id="guestRecoveryDialog" style="width:min(92vw,450px);border:1px solid #ddd;border-radius:18px;padding:20px;color:#111;background:#fff"><h2 id="guestRecoveryTitle">訂單備援</h2><p id="guestRecoveryHelp"></p><textarea id="guestRecoveryValue" rows="4" spellcheck="false" autocomplete="off" style="border:1px solid #ddd;padding:10px;width:100%;font-family:monospace;overflow-wrap:anywhere"></textarea><p id="guestRecoveryStatus" role="status"></p><button type="button" id="guestRecoverySubmit" class="btn btn-primary">確認</button><button type="button" id="guestRecoveryClose" class="btn btn-secondary">關閉</button></dialog>
 <script id="ubee-hf49-recovery-ui">
-(()=>{const $=id=>document.getElementById(id),dialog=$('guestRecoveryDialog'),value=$('guestRecoveryValue'),status=$('guestRecoveryStatus'),submit=$('guestRecoverySubmit'),close=$('guestRecoveryClose');let mode='';
-function open(next){mode=next;value.value='';status.textContent='';value.hidden=next==='issue';value.readOnly=next==='issue';submit.hidden=false;submit.textContent=next==='issue'?'產生備援碼':'恢復訂單';$('guestRecoveryTitle').textContent=next==='issue'?'產生訂單備援碼':'恢復既有訂單';$('guestRecoveryHelp').textContent=next==='issue'?'選用功能。請自行安全保存備援碼；重新產生會使舊碼失效。任何持有者都可存取你的訂單。':'請輸入先前保存的備援碼。恢復後舊裝置憑證失效，備援碼只能使用一次。若目前裝置已有其他訂單，請先保存其備援碼。';if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');}
+(()=>{const $=id=>document.getElementById(id),dialog=$('guestRecoveryDialog'),value=$('guestRecoveryValue'),status=$('guestRecoveryStatus'),submit=$('guestRecoverySubmit'),close=$('guestRecoveryClose');let mode='',candidate='';
+function open(next){mode=next;candidate='';value.value='';status.textContent='';value.hidden=next==='issue';value.readOnly=next==='issue';submit.hidden=false;submit.textContent=next==='issue'?'產生備援碼':'恢復訂單';$('guestRecoveryTitle').textContent=next==='issue'?'產生訂單備援碼':'恢復既有訂單';$('guestRecoveryHelp').textContent=next==='issue'?'選用功能。請自行安全保存備援碼；確認已保存新碼後，舊碼才會失效。任何持有者都可存取你的訂單。':'請輸入先前保存的備援碼。恢復後舊裝置憑證失效，備援碼只能使用一次。若目前裝置已有其他訂單，請先保存其備援碼。';if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');}
 $('guestRecoveryIssue')?.addEventListener('click',()=>{if(!userId){showUBeeCustomerNativeAlert('請先建立一筆訂單憑證，再產生備援碼。');return;}open('issue')});$('guestRecoveryOpen')?.addEventListener('click',()=>open('recover'));
 close.addEventListener('click',()=>{if(submit.disabled)return;value.value='';if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')});
-submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disabled=true;close.disabled=true;status.textContent='正在處理…';try{if(mode==='issue'){const result=await customerApiFetch('/api/customer-guest/recovery-key',{method:'POST',body:'{}'});value.hidden=false;value.value=result.recoveryKey;value.select();submit.hidden=true;status.textContent='請複製並安全保存。此碼不會顯示第二次。';}else{const recoveryKey=value.value.trim().toLowerCase();if(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(recoveryKey))throw new Error('請輸入完整的訂單備援碼。');const keyDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(recoveryKey))),b=>b.toString(16).padStart(2,'0')).join('');const storageKey='ubee_guest_recovery_attempt:'+keyDigest;let recoveryAttempt=sessionStorage.getItem(storageKey);if(!recoveryAttempt){recoveryAttempt=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(storageKey,recoveryAttempt);}const {response,data}=await customerFetchJson('/api/customer-guest/recover',{method:'POST',body:JSON.stringify({recoveryKey,recoveryAttempt})});if(!response.ok||!data.success)throw new Error(data.message||'恢復失敗。');const check=await customerFetchJson('/api/customer-guest/me');if(!check.response.ok||check.data.customer?.customerId!==data.customer?.customerId)throw new Error('尚未確認本裝置已保存憑證，請使用同一備援碼重試。');sessionStorage.removeItem(storageKey);value.value='';reloadForCustomerContextChange('tasks');}}catch(error){status.textContent=error.message||'暫時無法處理。';}finally{submit.disabled=false;close.disabled=false;}});dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault();else value.value='';});})();
+submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disabled=true;close.disabled=true;status.textContent='正在處理…';try{if(mode==='issue'){if(!candidate)candidate=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');const result=await customerApiFetch('/api/customer-guest/recovery-key',{method:'POST',body:JSON.stringify({candidate})});value.hidden=false;value.value=result.recoveryKey;value.select();mode='confirmIssue';submit.textContent='已保存，啟用新備援碼';status.textContent='請先複製並安全保存，再確認啟用。舊碼仍有效。';}else if(mode==='confirmIssue'){await customerApiFetch('/api/customer-guest/recovery-key/confirm',{method:'POST',body:JSON.stringify({recoveryKey:value.value})});submit.hidden=true;status.textContent='新備援碼已啟用，舊碼已失效。';}else{const recoveryKey=value.value.trim().toLowerCase();if(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(recoveryKey))throw new Error('請輸入完整的訂單備援碼。');const keyDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(recoveryKey))),b=>b.toString(16).padStart(2,'0')).join('');const storageKey='ubee_guest_recovery_attempt:'+keyDigest;let recoveryAttempt=sessionStorage.getItem(storageKey);if(!recoveryAttempt){recoveryAttempt=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(storageKey,recoveryAttempt);}const {response,data}=await customerFetchJson('/api/customer-guest/recover',{method:'POST',body:JSON.stringify({recoveryKey,recoveryAttempt})});if(!response.ok||!data.success)throw new Error(data.message||'恢復失敗。');const check=await customerFetchJson('/api/customer-guest/me');if(!check.response.ok||check.data.customer?.customerId!==data.customer?.customerId)throw new Error('尚未確認本裝置已保存憑證，請使用同一備援碼重試。');sessionStorage.removeItem(storageKey);value.value='';reloadForCustomerContextChange('tasks');}}catch(error){status.textContent=error.message||'暫時無法處理。';}finally{submit.disabled=false;close.disabled=false;}});dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault();else value.value='';});})();
 </script>
 </body>
 </html>
