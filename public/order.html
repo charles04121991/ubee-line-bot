@@ -11672,6 +11672,13 @@ async function confirmPaid({skipDialog=false}={}){
         'cash'
       );
 
+    // 付款方式以後端成功且欄位完整的回應為準；不可用前端預設值假裝已派單。
+    if(!data || data.success!==true || !String(data.status||'').trim() ||
+       ['pending_payment','merchant_pending'].includes(String(data.status||'').trim()) ||
+       data.paymentStatus!=='cash_on_delivery' || data.isCashOrder!==true){
+      throw new Error('現金單確認結果不完整，請使用此筆訂單重試確認，不要再次建立新訂單。');
+    }
+
     currentOrderData = {
       ...(currentOrderData || {}),
 
