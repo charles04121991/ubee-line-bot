@@ -1,18 +1,11 @@
-<!-- GUEST ORDER RC1 CANDIDATE: backend guest order session implemented; production integration testing still mandatory.
-     UBee Customer TC V1.6 — Guest Order RC1 candidate｜Quote Concurrency Hotfix｜No Browser Maps SDK｜Single Service Flow｜移除 HF2 重複選服務及初始化誤清草稿，保留原有正式訂單 API / 計價 / 派單 / U幣 -->
 <!DOCTYPE html>
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
-<!-- =========================================================
-  UBee Customer Guest Order RC1 (候選，未正式部署)
-  依 TC V1.6 RC1.3 改造：移除會員 UI / U幣 UI；新增每裝置安全訂單 Session。
-  原正式 /api/quote、送單防重複、六大服務與訂單追蹤流程保留。
-  必須先驗證共用 Render Backend 與 Driver / Dispatch 相容性。
-========================================================= -->
+<!-- HF4.9.4 HF2 test candidate: guest checkout, order isolation, push freshness and draft conflict recovery. Shared backend integration required. -->
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
 <!-- UBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261203-customer-v1-7-0-rc6-3-hf4-9-3-runtime-stability-hf1-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png" rel="icon" sizes="512x512" type="image/png"/>
@@ -22,7 +15,7 @@
 <meta content="UBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="UBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>UBee 跑腿｜HF4.9.3 Customer Runtime Stability HF1 (TEST)</title>
+<title>UBee 跑腿｜HF4.9.4 Customer Logic Consolidation &amp; Stability HF2 (TEST)</title>
 <!-- UBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- UBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -303,7 +296,7 @@
       margin-bottom:18px;
     }
 
-    .task-path-box,.quick-guide,.content-card,.info-item,.member-card,.address-display{
+    .task-path-box,.quick-guide,.content-card,.info-item,.address-display{
       border:1px solid var(--line);
       background:var(--surface);
       border-radius:20px;
@@ -626,48 +619,6 @@
     /* ==============================
        會員與資訊頁
        ============================== */
-
-    .member-card{
-      padding:18px;
-      margin:12px 0 16px;
-      background:linear-gradient(135deg,#fffdf1,#fff);
-      border-color:#efe3a6;
-    }
-
-    .member-title{
-      font-size:22px;
-      font-weight:1000;
-    }
-
-    .member-sub{
-      color:var(--muted);
-      font-size:14px;
-      font-weight:800;
-      margin-top:5px;
-      line-height:1.6;
-    }
-
-.member-stat{
-      border:1px solid var(--line);
-      background:#fff;
-      border-radius:16px;
-      padding:11px 7px;
-      text-align:center;
-    }
-
-    .member-stat strong{
-      display:block;
-      font-size:19px;
-      color:#111;
-    }
-
-    .member-stat span{
-      display:block;
-      color:var(--muted);
-      font-size:13px;
-      font-weight:900;
-      margin-top:3px;
-    }
 
     .menu-group{
       margin:18px 0;
@@ -3631,9 +3582,7 @@ body{background:#eef0f2;}
 .price-row.price-total{font-size:21px;}
 .content-card{border-radius:23px;}
 
-.app-section .member-card,.menu-list,.info-item,.address-display{border-radius:23px;}
-.member-card{background:linear-gradient(135deg,#fff,#fff8d8);}
-
+.menu-list,.info-item,.address-display{border-radius:23px;}
 @media (max-width:390px){
   .app{padding-left:12px;padding-right:12px;}
   .topbar{margin-left:-12px;margin-right:-12px;padding-left:14px;padding-right:14px;}
@@ -5203,20 +5152,6 @@ body.ubee-app-starting{
 #productionOrderFlow .ubee-my-account-copy small{display:none!important}
 #productionOrderFlow .ubee-my-account-copy strong{font-size:19px!important;font-weight:800!important}
 #productionOrderFlow .ubee-my-account-copy span{margin-top:2px!important;font-size:14.5px!important;font-weight:550!important;color:#8e8e93!important}
-#productionOrderFlow .ubee-my-member-card{width:100%!important;display:block!important;margin:0 0 20px!important;padding:15px 14px 13px!important;border:0!important;border-radius:18px!important;background:#fff!important;color:#111!important;text-align:left!important;box-shadow:0 1px 0 rgba(0,0,0,.02)!important;filter:none!important;transform:none!important}
-#productionOrderFlow .ubee-my-member-card:active{background:#f8f8fa!important}
-#productionOrderFlow .ubee-my-member-card-top{display:grid!important;grid-template-columns:42px minmax(0,1fr) 18px!important;gap:11px!important;align-items:center!important}
-#productionOrderFlow .ubee-my-member-emblem{width:42px!important;height:42px!important;display:grid!important;place-items:center!important;border-radius:13px!important;background:#ffd60a!important;color:#111!important}
-#productionOrderFlow .ubee-my-member-emblem svg{width:23px!important;height:23px!important;fill:none!important;stroke:currentColor!important;stroke-width:2!important;stroke-linecap:round!important;stroke-linejoin:round!important}
-#productionOrderFlow .ubee-my-member-copy{min-width:0!important}
-#productionOrderFlow .ubee-my-member-copy small{display:block!important;margin-bottom:2px!important;color:#8e8e93!important;font-size:13px!important;font-weight:600!important}
-#productionOrderFlow .ubee-my-member-copy strong{display:block!important;color:#111!important;font-size:20px!important;font-weight:850!important;letter-spacing:-.3px!important}
-#productionOrderFlow .ubee-my-member-chevron{justify-self:end!important;color:#c7c7cc!important;font-size:22px!important;font-weight:400!important}
-#productionOrderFlow .ubee-my-member-progress{height:6px!important;margin:14px 0 8px!important;border-radius:999px!important;background:#e9e9ee!important;overflow:hidden!important}
-#productionOrderFlow .ubee-my-member-progress span{display:block!important;height:100%!important;border-radius:inherit!important;background:#ffd60a!important;transition:width .2s ease!important}
-#productionOrderFlow .ubee-my-member-meta{display:flex!important;align-items:flex-start!important;justify-content:space-between!important;gap:12px!important;color:#8e8e93!important;font-size:13px!important;font-weight:550!important;line-height:1.35!important}
-#productionOrderFlow .ubee-my-member-meta span{min-width:0!important;flex:1!important}
-#productionOrderFlow .ubee-my-member-meta strong{flex:none!important;color:#636366!important;font-size:13px!important;font-weight:700!important;white-space:nowrap!important}
 #productionOrderFlow .ubee-my-group{margin-bottom:20px!important}
 #productionOrderFlow .ubee-my-group h3{margin:0 0 7px!important;padding:0 6px!important;color:#8e8e93!important;font-size:13px!important;font-weight:650!important;letter-spacing:.1px!important}
 #productionOrderFlow .ubee-my-menu{border:0!important;border-radius:16px!important;background:#fff!important;overflow:hidden!important}
@@ -5237,14 +5172,11 @@ body.ubee-app-starting{
 #productionOrderFlow .ubee-my-menu-copy strong{display:block!important;color:#111!important;font-size:16px!important;font-weight:700!important;line-height:1.3!important}
 #productionOrderFlow .ubee-my-menu-copy small{display:block!important;margin-top:2px!important;color:#8e8e93!important;font-size:13px!important;font-weight:500!important;line-height:1.35!important}
 #productionOrderFlow .ubee-my-menu-chevron{justify-self:end!important;color:#c7c7cc!important;font-size:21px!important;font-weight:400!important}
-body.ubee-my-subpage-open #productionOrderFlow #flowPageProfile .ubee-my-member-card{display:none!important}
 body.ubee-my-subpage-open #productionOrderFlow[data-my-section="growth"] .ubee-my-panel.ubee-my-app-page,
 body.ubee-my-subpage-open #productionOrderFlow[data-my-section="rewards"] .ubee-my-panel.ubee-my-app-page{background:#f2f2f7!important}
 #productionOrderFlow .ubee-growth-v14-page{padding-bottom:calc(18px + env(safe-area-inset-bottom))!important}
 @media(max-width:380px){
  #productionOrderFlow .ubee-my-scroll{padding-left:13px!important;padding-right:13px!important}
- #productionOrderFlow .ubee-my-member-card{border-radius:16px!important}
- #productionOrderFlow .ubee-my-member-copy strong{font-size:19px!important}
  #productionOrderFlow .ubee-my-menu{border-radius:14px!important}
  #productionOrderFlow .ubee-my-menu-item{grid-template-columns:29px minmax(0,1fr) 16px!important;gap:9px!important;padding-left:12px!important;padding-right:12px!important}
 }
@@ -6760,7 +6692,7 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('UBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261203-customer-v1-7-0-rc6-3-hf4-9-3-runtime-stability-hf1-test';
+const UBEE_CUSTOMER_RELEASE='20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
 function customerScopedKey(base){return base+':'+(userId||'guest');}
 function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
@@ -11704,7 +11636,7 @@ async function confirmPaid({skipDialog=false}={}){
     let data;try{data=await submitPaymentMethodToServer('cash');}catch(error){
       const recovered=await customerApiFetch('/api/orders/'+encodeURIComponent(paymentOrderId)).catch(()=>null);
       const s=recovered?.summary;
-      if(s&&String(currentOrderId)===paymentOrderId){currentOrderData=mergeCustomerOrderState(currentOrderData||{},s,'payment-recovery');renderTimeline(currentOrderData.status,currentOrderData);if(s.paymentMethod==='cash'&&s.paymentStatus==='cash_on_delivery'&&!['cancelled','canceled','completed','done'].includes(s.status)&&s.postPickupCancellationRequested!==true){data={...s,success:true,isCashOrder:true,cashCollectAmount:s.customerPayableTotal};}else throw error;}else throw error;
+      if(s&&String(currentOrderId)===paymentOrderId){currentOrderData=mergeCustomerOrderState(currentOrderData||{},{...s,id:paymentOrderId},'payment-recovery');renderTimeline(currentOrderData.status,currentOrderData);if(s.paymentMethod==='cash'&&s.paymentStatus==='cash_on_delivery'&&!['cancelled','canceled','completed','done'].includes(s.status)&&s.postPickupCancellationRequested!==true){data={...s,success:true,isCashOrder:true,cashCollectAmount:s.customerPayableTotal};}else throw error;}else throw error;
     }
     if(String(currentOrderId)!==paymentOrderId)return;
     if(['cancelled','canceled','completed','done'].includes(String(currentOrderData?.status||''))||currentOrderData?.postPickupCancellationRequested===true){renderTimeline(currentOrderData.status,currentOrderData);return;}
@@ -11717,6 +11649,7 @@ async function confirmPaid({skipDialog=false}={}){
     }
 
     currentOrderData = mergeCustomerOrderState(currentOrderData||{}, {
+      id:paymentOrderId,
       statusUpdatedAtMs:Number(data.statusUpdatedAtMs||0),
       customerTrackingStatus:data.customerTrackingStatus||data.status,
 
@@ -12968,7 +12901,6 @@ function clearTrackedRiderMarker(){
 // ==============================
 
 // Rider position is retained for textual ETA/status, not rendered on a map.
-function updateTrackedRiderMarker(_position){}
 
 function stopTrackedRiderListener(){
 
@@ -13092,7 +13024,6 @@ function startTrackedRiderListener(order){
     locationUpdatedAtMs:Number(order.riderLocationUpdatedAtMs || 0)
   };
 
-  updateTrackedRiderMarker(position);
   scheduleTrackingRouteRefresh(currentOrderData || order, position);
 }
 
@@ -13310,6 +13241,12 @@ function mergeCustomerOrderState(baseOrder = {}, incomingOrder = {}, source = 'u
   const base = baseOrder && typeof baseOrder === 'object' ? baseOrder : {};
   const incoming = incomingOrder && typeof incomingOrder === 'object' ? incomingOrder : {};
 
+  const baseId = String(base.id || base.orderId || base._trackingSummary?.orderId || '').trim().toUpperCase();
+  const incomingId = String(incoming.id || incoming.orderId || incoming._trackingSummary?.orderId || '').trim().toUpperCase();
+  // Never inherit fields, status clocks or nested tracking data from a different order.
+  if(incomingId && baseId !== incomingId){
+    return mergeCustomerOrderState({id:incomingId}, {...incoming,id:incomingId}, source);
+  }
   const baseVersion = getCustomerOrderStateVersionMs(base);
   const incomingVersion = getCustomerOrderStateVersionMs(incoming);
 
@@ -13375,6 +13312,25 @@ function mergeCustomerOrderState(baseOrder = {}, incomingOrder = {}, source = 'u
   return merged;
 }
 
+function selectCustomerTrackingOrder(orderId){
+  const id=String(orderId||'').trim().toUpperCase();
+  if(!id)return false;
+  const previous=String(currentOrderId||'').trim().toUpperCase();
+  const dataId=String(currentOrderData?.id||currentOrderData?.orderId||'').trim().toUpperCase();
+  if(previous!==id||(dataId&&dataId!==id)){
+    if(orderUnsubscribe){try{orderUnsubscribe();}catch(_){} orderUnsubscribe=null;}
+    if(window.__ubeeCustomerTrackingGate)window.__ubeeCustomerTrackingGate.stopped=true;
+    window.__ubeeCustomerTrackingGate=null;
+    window.__ubeeCustomerMainOrderSyncAtMs=0;
+    stopTrackedRiderListener();
+    currentOrderData=null;
+    selectedPaymentMethod='';
+    setOrderNo('-');
+  }else if(window.__ubeeCustomerTrackingGate?.stopped){window.__ubeeCustomerTrackingGate=null;}
+  currentOrderId=id;
+  window.__ubeeCustomerSelectedTracking={id,owner:String(userId||''),previousPointer:localStorage.getItem(customerScopedKey('ubee_current_order_id'))};
+  return true;
+}
 function customerTrackingRetryDelay(failures,error){const backoff=Math.min(60000,Math.max(error?.status===429?10000:3000,3000*2**Math.min(5,Math.max(0,failures-1))));return Math.max(backoff,Number(error?.retryAfterMs)||0);}
 function startOrderListener(orderId){
   if(orderUnsubscribe){
@@ -13400,6 +13356,8 @@ function startOrderListener(orderId){
       const data = await customerApiFetch(`/api/orders/${encodeURIComponent(safeOrderId)}?t=${Date.now()}`);
       if(stopped||window.__ubeeCustomerTrackingGate!==tracking||safeOrderId!==String(currentOrderId||'').toUpperCase())return;
 
+      const responseIds=[data.summary?.id,data.summary?.orderId,data.order?.id,data.order?.orderId,data.tracking?.orderId].filter(Boolean);
+      if(responseIds.some(id=>String(id).trim().toUpperCase()!==safeOrderId))throw new Error('訂單追蹤回應編號不符');
       tracking.failures=0;tracking.nextAt=0;
       const incomingOrder = {
         ...(data.summary || {}),
@@ -13592,123 +13550,7 @@ function getCustomerOrderIdV1(order){
   ).trim().toUpperCase();
 }
 
-function renderOrderList(el, orders, emptyText){
-  if(!el){
-    return;
-  }
-
-  if(!orders.length){
-    el.innerHTML =
-      escapeHtml(emptyText);
-    return;
-  }
-
-  el.innerHTML =
-    orders.map(order => {
-
-      const pickup =
-        order.pickup ||
-        order.pickupAddress ||
-        order.fromAddress ||
-        '-';
-
-      const dropoff =
-        order.dropoff ||
-        order.dropoffAddress ||
-        order.toAddress ||
-        '-';
-
-      const payableTotal =
-        getCustomerPayableTotal(order);
-
-      const total =
-        payableTotal !== null &&
-        payableTotal > 0
-          ? Math.round(payableTotal)
-          : '-';
-
-      const service =
-        order.serviceType ||
-        'UBee 跑腿任務';
-
-      const status =
-        getStatusLabel(
-          order.status
-        );
-
-      const statusColor =
-        getOrderStatusColor(
-          order.status
-        );
-
-      const time =
-        formatOrderTime(
-          order.createdAtMs ||
-          order.createdAt ||
-          order.updatedAtMs ||
-          order.updatedAt
-        );
-
-      return `
-        <div
-          style="
-            border:1px solid var(--line);
-            background:var(--surface2);
-            border-radius:17px;
-            padding:13px;
-            margin-bottom:10px;
-          "
-        >
-          <div
-            style="
-              font-size:16px;
-              font-weight:1000;
-              color:#111;
-              margin-bottom:7px;
-            "
-          >
-            ${escapeHtml(service)}
-          </div>
-
-          <div
-            style="
-              font-size:14px;
-              font-weight:1000;
-              color:${statusColor};
-              margin-bottom:7px;
-            "
-          >
-            ● ${escapeHtml(status)}
-          </div>
-
-          <div
-            style="
-              font-size:14px;
-              line-height:1.7;
-              color:var(--muted);
-              font-weight:800;
-            "
-          >
-            訂單編號：${escapeHtml(order.id || '-')}<br>
-            建立時間：${escapeHtml(time)}<br>
-            取件：${escapeHtml(pickup)}<br>
-            送達：${escapeHtml(dropoff)}<br>
-            金額：NT$${escapeHtml(total)}
-          </div>
-
-          ${isCustomerOrderCancellableV1(order) && getCustomerOrderIdV1(order) ? `
-            <div class="ubee-customer-order-card-actions">
-              <button
-                type="button"
-                class="ubee-customer-cancel-inline"
-                onclick="cancelOrder('${escapeHtml(getCustomerOrderIdV1(order))}')"
-              >取消訂單</button>
-            </div>
-          ` : ''}
-        </div>
-      `;
-    }).join('');
-}
+function renderOrderList(el, orders, emptyText){return UBeeEnhancements.renderOrderCards(el,orders,emptyText);}
 
 const UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY='ubee_customer_order_list_cache_v1';
 const UBEE_CUSTOMER_ORDER_LIST_CACHE_MS=45000;
@@ -13944,48 +13786,7 @@ function saveCustomerAddressData(address, phone){
   return true;
 }
 
-function renderCustomerAddressPage(){
-  const saved =
-    getSavedCustomerAddress();
-
-  if(qs('savedAddressText')){
-
-    qs('savedAddressText').innerText =
-      saved.address
-        ? (
-            saved.phone
-              ? `${saved.address}\n聯絡電話：${saved.phone}`
-              : saved.address
-          )
-        : '尚未儲存常用地址。';
-  }
-
-  if(qs('customerAddressInput')){
-    qs('customerAddressInput').value =
-      saved.address || '';
-  }
-
-  if(qs('customerAddressPhoneInput')){
-    qs('customerAddressPhoneInput').value =
-      saved.phone || '';
-  }
-}
-
-function renderCustomerCouponPage(){
-  const count =
-    Number(
-      qs('memberCouponCount')
-        ?.innerText || 0
-    );
-
-  if(qs('couponPageText')){
-
-    qs('couponPageText').innerText =
-      count > 0
-        ? `你目前有 ${count} 張由系統核發的優惠券。是否可用仍以建立訂單時的後端驗證為準。`
-        : '目前沒有可使用的優惠活動。';
-  }
-}
+function renderCustomerAddressPage(){return UBeeEnhancements.renderAddressManager();}
 
 function saveManualAddress(){
   const address =
@@ -14193,7 +13994,7 @@ const UBeeEnhancements = (() => {
   const CLOUD_DRAFT_API='/api/customer/draft';
   const CLOUD_DRAFT_TTL_MS=7*24*60*60*1000;
   const DEVICE_ID_KEY='ubee_customer_device_id_v1';
-  const state={shoppingItems:[],lastOrders:new Map(),draftTimer:null,cloudDraftTimer:null,draftGeneration:0,editSeq:0,cloudRevision:0,cloudId:'',cloudReady:false,cloudOwner:'',draftId:'',draftOriginId:'',localDraft:null,draftQueue:Promise.resolve(),draftConflict:false};
+  const state={shoppingItems:[],lastOrders:new Map(),draftTimer:null,cloudDraftTimer:null,draftGeneration:0,editSeq:0,cloudRevision:0,cloudId:'',cloudReady:false,cloudOwner:'',draftId:'',draftOriginId:'',localDraft:null,draftQueue:Promise.resolve(),draftConflict:false,draftConflictPrompt:false,draftInputSeq:0};
   const safeParse=(raw,fallback)=>{try{return JSON.parse(raw)}catch{return fallback}};
   const value=id=>String(qs(id)?.value||'').trim();
   const setValue=(id,v)=>{if(qs(id))qs(id).value=v??''};
@@ -14216,9 +14017,7 @@ const UBeeEnhancements = (() => {
     return id;
   }
 
-  // Unscoped historical drafts/addresses have no verifiable owner; never attach them to a new guest.
-  // Leave originals untouched for migration review; current scoped data remains authoritative.
-  function migrateLegacyLocalData(){}
+  // Unscoped legacy data is intentionally not migrated to a guest identity.
 
   function draftTimeMs(d){
     if(!d||typeof d!=='object')return 0;
@@ -14319,23 +14118,65 @@ const UBeeEnhancements = (() => {
   function draftSerial(fn){const task=state.draftQueue.then(fn,fn);state.draftQueue=task.catch(()=>{});return task;}
   function applyDraftRevision(data){state.cloudRevision=Number(data.revision||0);state.cloudId=String(data.draftId||'');state.cloudReady=true;}
   function draftWriteBody(d,id){return {draft:d,deviceId:getDeviceId(),expectedRevision:state.cloudRevision,expectedDraftId:state.cloudId,draftId:id,mutationId:draftToken()};}
-  function draftConflictNotice(error){if(error?.status===409||error?.status===428){state.draftConflict=true;console.warn('草稿版本衝突，保留本機草稿；重新開啟後確認。');}else console.warn('UBee 雲端草稿同步失敗，保留本機內容：',error?.code||error?.message);}
-  async function persistCloudDraft(d,generation=state.draftGeneration,editSeq=state.editSeq){
+  function draftConflictNotice(error){
+    if(error?.status===409||error?.status===428){
+      state.draftConflict=true;
+      // Schedule outside draftSerial; never wait for a dialog while holding the write queue.
+      if(error.status===409 && state.localDraft && !state.draftConflictPrompt) setTimeout(()=>{void resolveDraftConflict();},0);
+      else if(error.status===428)console.warn('草稿 API 版本不同，請更新用戶端；保留本機草稿。');
+    }else console.warn('UBee 雲端草稿同步失敗，保留本機內容：',error?.code||error?.message);
+  }
+  async function resolveDraftConflict(){
+    const dialogBusy=()=>{const dialog=document.getElementById('ubeeCustomerNativeDialog');return !!dialog&&!dialog.hidden;};
+    if(!state.draftConflict||state.draftConflictPrompt||!state.localDraft||shouldSuppressFormalOrderDraftAutosave()||dialogBusy()||typeof window.showUBeeCustomerNativeConfirm!=='function')return false;
+    const owner=customerStorageId(),generation=state.draftGeneration,edit=state.editSeq,inputSeq=state.draftInputSeq,local=state.localDraft;
+    const valid=()=>owner&&owner===customerStorageId()&&generation===state.draftGeneration&&edit===state.editSeq&&inputSeq===state.draftInputSeq&&!window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING&&!shouldSuppressFormalOrderDraftAutosave();
+    state.draftConflictPrompt=true;
+    try{
+      const data=await cloudDraftFetch({method:'GET'});
+      if(!valid()||!data||dialogBusy())return false;
+      const replace=await window.showUBeeCustomerNativeConfirm('草稿版本衝突','另一個裝置或分頁已更新雲端草稿。要以目前本機草稿取代剛讀取的雲端版本嗎？',{confirmText:'使用本機草稿',cancelText:'暫不覆蓋'});
+      if(!valid())return false;
+      if(replace){
+        // Bind the user decision to exactly the version read before the prompt. A later write returns 409 again.
+        const result=await persistCloudDraft(local,generation,edit,{owner,revision:Number(data.revision||0),draftId:String(data.draftId||''),inputSeq});
+        return !!result;
+      }
+      if(!data.draft||dialogBusy())return false;
+      const reload=await window.showUBeeCustomerNativeConfirm('載入雲端草稿','要載入剛讀取的雲端草稿，取代目前此分頁的編輯嗎？取消會保留本機草稿。',{confirmText:'載入雲端',cancelText:'保留本機'});
+      if(!reload||!valid())return false;
+      const latest=await cloudDraftFetch({method:'GET'});
+      if(!valid()||!latest?.draft||Number(latest.revision)!==Number(data.revision)||String(latest.draftId)!==String(data.draftId))return false;
+      if(typeof window.restoreUBeeProductionDraft!=='function')return false;
+      clearTimeout(state.draftTimer);clearTimeout(state.cloudDraftTimer);
+      const restored=await window.restoreUBeeProductionDraft(latest.draft);
+      if(!restored||owner!==customerStorageId()||generation!==state.draftGeneration||window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return false;
+      clearTimeout(state.draftTimer);clearTimeout(state.cloudDraftTimer);
+      state.draftGeneration++;state.editSeq++;state.cloudOwner=owner;applyDraftRevision(latest);state.draftConflict=false;
+      state.draftOriginId=latest.draftId;state.draftId=draftToken();
+      state.localDraft={...latest.draft,_draftId:state.draftId,_localEdit:draftToken(),_cloudRevision:latest.revision,_cloudId:latest.draftId};
+      writeTabDraft(state.localDraft);if(readLocalDraft()?._localEdit===local._localEdit)writeLocalDraft(state.localDraft);
+      return true;
+    }catch(error){console.warn('草稿衝突處理失敗，保留本機草稿。',error?.message);return false;}
+    finally{state.draftConflictPrompt=false;}
+  }
+  async function persistCloudDraft(d,generation=state.draftGeneration,editSeq=state.editSeq,reviewed=null){
     const owner=customerStorageId(),id=d?._draftId;
     return draftSerial(async()=>{
-      if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING||!owner||owner!==customerStorageId()||state.draftConflict||!id||!isMeaningfulDraft(d)||generation!==state.draftGeneration||editSeq!==state.editSeq)return null;
+      if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING||!owner||owner!==customerStorageId()||(state.draftConflict&&!reviewed)||(reviewed&&(reviewed.owner!==owner||reviewed.inputSeq!==state.draftInputSeq||shouldSuppressFormalOrderDraftAutosave()))||!id||!isMeaningfulDraft(d)||generation!==state.draftGeneration||editSeq!==state.editSeq)return null;
       try{
         // First guest authorization or a failed initial GET must not permanently disable cloud saving.
-        if(owner!==state.cloudOwner||!state.cloudReady){
+        if(!reviewed&&(owner!==state.cloudOwner||!state.cloudReady)){
           const data=await cloudDraftFetch({method:'GET'});
           if(owner!==customerStorageId()||generation!==state.draftGeneration||editSeq!==state.editSeq)return null;
-          if(data.draft&&data.draftId!==id&&data.draftId!==state.draftOriginId){state.draftConflict=true;return null;}
+          if(data.draft&&data.draftId!==id&&data.draftId!==state.draftOriginId){draftConflictNotice({status:409});return null;}
           state.cloudOwner=owner;applyDraftRevision(data);
         }
         const body=draftWriteBody(d,id);
+        if(reviewed){body.expectedRevision=reviewed.revision;body.expectedDraftId=reviewed.draftId;}
         const data=await cloudDraftFetch({method:'PUT',body:JSON.stringify(body)});
         if(owner!==customerStorageId()||window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return null;
-        applyDraftRevision(data);
+        state.cloudOwner=owner;applyDraftRevision(data);if(reviewed)state.draftConflict=false;
         // Never replace another tab's local draft or a newer local edit with an old response.
         if(generation===state.draftGeneration&&editSeq===state.editSeq){state.localDraft={...d,...data.draft,_cloudRevision:data.revision,_cloudId:data.draftId};writeTabDraft(state.localDraft);if(readLocalDraft()?._localEdit===d._localEdit)writeLocalDraft(state.localDraft);}
         return data;
@@ -14391,10 +14232,11 @@ const UBeeEnhancements = (() => {
     const generation=state.draftGeneration;
     const editSeq=state.editSeq;
     clearTimeout(state.cloudDraftTimer);
-    state.cloudDraftTimer=setTimeout(()=>persistCloudDraft(d,generation,editSeq),650);
+    state.cloudDraftTimer=setTimeout(()=>{if(state.draftConflict){void resolveDraftConflict();return;}return persistCloudDraft(d,generation,editSeq);},650);
   }
 
   function scheduleDraft(){
+    state.draftInputSeq++;
     clearTimeout(state.draftTimer);
     state.draftTimer=setTimeout(saveDraft,420);
   }
@@ -14420,61 +14262,6 @@ const UBeeEnhancements = (() => {
       try{const data=await cloudDraftFetch({method:'DELETE',body:JSON.stringify(body)});applyDraftRevision(data);state.draftConflict=false;}
       catch(error){draftConflictNotice(error);if(error?.status!==409&&error?.status!==428&&error?.status!==401){try{localStorage.setItem(scopedKey('ubee_draft_pending_clear_v2'),JSON.stringify(body));}catch(_){}}}
     });
-  }
-
-  function restoreDraft(d){
-    if(!d||![2,3,4,5].includes(Number(d.version)))return;
-    if(d.serviceCity)selectedServiceCity=String(d.serviceCity);
-    serviceGroup=d.serviceGroup||serviceGroup;
-    renderServiceGrid(serviceGroup);
-    const candidate=(serviceGroups[serviceGroup]||[]).find(x=>x.title===d.serviceType)||(serviceGroups[serviceGroup]||[])[0];
-    if(candidate){serviceType=candidate.title;renderCategoryBox(candidate)}
-    serviceCategory=d.serviceCategory||serviceCategory;
-    serviceMode=resolveClientServiceMode(serviceGroup,d.serviceType||serviceType);
-    speedType=d.speedType||speedType;
-    orderTimingType=d.orderTimingType||'immediate';
-    scheduleGoal=d.scheduleGoal||'pickup_at';
-    setValue('pickup',d.pickup);
-    setValue('dropoff',d.dropoff);
-    setValue('dropoff2',d.dropoff2);
-    setValue('pickupContact',d.pickupContact);
-    setValue('dropoffContact',d.dropoffContact);
-    setValue('dropoff2Contact',d.dropoff2Contact);
-    setValue('pickupPhone',d.pickupPhone);
-    setValue('dropoffPhone',d.dropoffPhone);
-    setValue('dropoff2Phone',d.dropoff2Phone);
-    setValue('pickupAddressNote',d.pickupAddressNote);
-    setValue('dropoffAddressNote',d.dropoffAddressNote);
-    setValue('dropoff2AddressNote',d.dropoff2AddressNote);
-    pickupLat=finiteOrNull(d.pickupLat);
-    pickupLng=finiteOrNull(d.pickupLng);
-    dropoffLat=finiteOrNull(d.dropoffLat);
-    dropoffLng=finiteOrNull(d.dropoffLng);
-    dropoff2Lat=finiteOrNull(d.dropoff2Lat);
-    dropoff2Lng=finiteOrNull(d.dropoff2Lng);
-    pickupPlaceId=String(d.pickupPlaceId||'');
-    dropoffPlaceId=String(d.dropoffPlaceId||'');
-    dropoff2PlaceId=String(d.dropoff2PlaceId||'');
-    setValue('note',d.note);
-    setValue('advancePayment',d.advancePayment||'0');
-    setValue('queueMinutes',d.queueMinutes);
-    setValue('taskMinutes',d.taskMinutes||'30');
-    setValue('upstairsOption',d.upstairsOption||'none');
-    setValue('itemSize',d.itemSize||'');
-    state.shoppingItems=Array.isArray(d.shoppingItems)?d.shoppingItems.map(x=>({...x})):[];
-    renderShoppingItems();
-    updateTaskPathText();
-    applyDynamicFields();
-    ensureScheduleInputDefaults();
-    if(d.requestedScheduleAtMs){const dt=new Date(Number(d.requestedScheduleAtMs));const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(dt);const p={};parts.forEach(x=>{if(x.type!=='literal')p[x.type]=x.value});setValue('scheduledDate',`${p.year}-${p.month}-${p.day}`);setValue('scheduledTime',`${p.hour}:${p.minute}`)}
-    if(d.flexibleStartAtMs){const dt=new Date(Number(d.flexibleStartAtMs));const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(dt);const p={};parts.forEach(x=>{if(x.type!=='literal')p[x.type]=x.value});setValue('flexibleDate',`${p.year}-${p.month}-${p.day}`);setValue('flexibleStartTime',`${p.hour}:${p.minute}`)}
-    if(d.flexibleEndAtMs){const dt=new Date(Number(d.flexibleEndAtMs));const parts=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Taipei',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(dt);const p={};parts.forEach(x=>{if(x.type!=='literal')p[x.type]=x.value});setValue('flexibleEndTime',`${p.hour}:${p.minute}`)}
-    setValue('scheduleGoal',scheduleGoal);
-    selectOrderTimingType(orderTimingType);
-    invalidateRoute();
-    invalidateQuote();
-    scheduleRouteRefresh();
-    scheduleQuoteRefresh();
   }
 
   function offerDraft(d=readLocalDraft()){
@@ -14564,26 +14351,20 @@ const UBeeEnhancements = (() => {
 
   function applyOrder(order){serviceGroup=order.serviceGroup||'send';renderServiceGrid(serviceGroup);const candidate=(serviceGroups[serviceGroup]||[]).find(x=>x.title===(order.serviceType||''))||(serviceGroups[serviceGroup]||[])[0];if(candidate){serviceType=candidate.title;renderCategoryBox(candidate)}serviceCategory=order.serviceCategory||serviceCategory;serviceMode=resolveClientServiceMode(serviceGroup,order.serviceType||serviceType);speedType=order.speedType||order.speed||'standard';orderTimingType=order.orderTimingType||'immediate';scheduleGoal=order.scheduleGoal||'pickup_at';setValue('pickup',order.pickup||order.pickupAddress);setValue('dropoff',order.dropoff||order.dropoffAddress);setValue('pickupPhone','');setValue('dropoffPhone','');setValue('pickupAddressNote',order.pickupAddressNote||'');setValue('dropoffAddressNote',order.dropoffAddressNote||'');setValue('note',order.note||order.item||'');setValue('advancePayment','0');state.shoppingItems=Array.isArray(order.shoppingItems)?order.shoppingItems.map(x=>({...x,id:uid()})):[];renderShoppingItems();updateTaskPathText();applyDynamicFields();selectOrderTimingType(orderTimingType);invalidateRoute();invalidateQuote();showHomeTab();scheduleRouteRefresh();scheduleQuoteRefresh();scheduleDraft()}
   function reorder(id){const order=state.lastOrders.get(id);if(order)applyOrder(order)}
-  function openOrder(id){const order=state.lastOrders.get(id);if(!order)return;currentOrderId=id;currentOrderData=order;localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
+  function openOrder(id){const order=state.lastOrders.get(id);if(!order||!selectCustomerTrackingOrder(id))return;currentOrderData={...order,id};window.__ubeeCustomerSelectedTracking=null;localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
   function renderOrderCards(el,orders,emptyText){if(!el)return;if(!orders.length){el.textContent=emptyText;return}state.lastOrders.clear();orders.forEach(o=>state.lastOrders.set(o.id,o));el.innerHTML=orders.map(o=>{const pickup=o.pickup||o.pickupAddress||'-',dropoff=o.dropoff||o.dropoffAddress||'-',total=getCustomerPayableTotal(o),status=getStatusLabel(o.status),done=['completed','done'].includes(String(o.status));return `<div class="order-history-card"><div style="font-size:16px;font-weight:1000">${escapeAttr(o.serviceType||'UBee 跑腿任務')}</div><div class="field-help">${escapeAttr(status)}・${escapeAttr(formatOrderTime(o.createdAtMs||o.createdAt||o.updatedAtMs||o.updatedAt))}<br>${escapeAttr(pickup)} → ${escapeAttr(dropoff)}<br>${renderCustomerOrderListEtaHtml(o)}金額：${total>0?`NT$${Math.round(total)}`:'-'}</div><div class="order-card-actions"><button type="button" onclick="UBeeEnhancements.openOrder('${o.id}')">查看明細</button>${done?`<button type="button" onclick="UBeeEnhancements.reorder('${o.id}')">再叫一次</button>`:''}</div></div>`}).join('')}
 
   async function beforeCreate(){clearFieldErrors();renderSystemCheck();return true}
   function extendPayload(payload){return {...payload,pickupAddressNote:value('pickupAddressNote'),dropoffAddressNote:value('dropoffAddressNote'),shoppingItems:state.shoppingItems.filter(x=>String(x.name||'').trim()).map(({id,...x})=>x),estimatedCompletionMinutes:lastRouteData?etaMinutes():null,clientSchemaVersion:'customer-v4-2026-07-16'} }
-  async function refreshCustomerContext(){migrateLegacyLocalData();renderAddressManager();renderQuickAddresses();await syncDraftFromCloud()}
+  async function refreshCustomerContext(){renderAddressManager();renderQuickAddresses();await syncDraftFromCloud()}
   async function init(){await refreshCustomerContext();renderShoppingItems();document.querySelectorAll('#step1 input,#step2 input,#step2 textarea,#step2 select').forEach(el=>el.addEventListener('input',()=>{scheduleDraft();clearFieldErrors();updateMatchStatus()}));const observer=new MutationObserver(()=>{updateEta();updateMatchStatus();if(currentStep===4)renderSystemCheck()});['homeEstimateMeta','homeOnlineRiderCount','homeEstimateAmount'].forEach(id=>qs(id)&&observer.observe(qs(id),{childList:true,subtree:true,characterData:true}));window.addEventListener('pagehide',()=>{try{saveDraft();flushDraftToCloud()}catch(_){ }},{capture:true});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'){try{saveDraft();flushDraftToCloud()}catch(_){ }}});updateEta();updateMatchStatus()}
-  return {init,refreshCustomerContext,saveDraft,clearDraft,captureDraft,syncDraftFromCloud,saveAddressFromManager,saveCurrentRouteAddress,applyAddress,deleteAddress,renderAddressManager,addShoppingItem,updateShoppingItem,removeShoppingItem,reorder,openOrder,renderOrderCards,beforeCreate,extendPayload,renderSystemCheck};
+  return {init,refreshCustomerContext,saveDraft,clearDraft,captureDraft,syncDraftFromCloud,resolveDraftConflict,saveAddressFromManager,saveCurrentRouteAddress,applyAddress,deleteAddress,renderAddressManager,addShoppingItem,updateShoppingItem,removeShoppingItem,reorder,openOrder,renderOrderCards,beforeCreate,extendPayload,renderSystemCheck};
 })();
 window.UBeeEnhancements=UBeeEnhancements;
 
 // 將新增資料安全併入既有正式 API payload。
 const __ubeeOriginalGetPayload=getPayload;
 getPayload=function(){return UBeeEnhancements.extendPayload(__ubeeOriginalGetPayload())};
-
-// 以乾淨卡片取代舊的 inline-style 訂單清單，並提供再次下單。
-renderOrderList=function(el,orders,emptyText){UBeeEnhancements.renderOrderCards(el,orders,emptyText)};
-
-// 多地址頁取代舊單一地址頁。
-renderCustomerAddressPage=function(){UBeeEnhancements.renderAddressManager()};
 
 // 建立訂單前先完成欄位檢查；不改動既有正式估價與 /api/orders 流程。
 const __ubeeOriginalCreateOrder=createOrder;
@@ -14678,8 +14459,7 @@ async function activateUBeeCustomerRuntimeOnce(options = {}){
     if(currentCustomer?.customerId&&!new URLSearchParams(location.search).has('orderId')&&!new URLSearchParams(location.search).has('notificationId'))await initCachedOrder();
     if(window.UBeePrimaryNavigation?.hasUserNavigated?.())return true;
   }else{
-    // 使用者可能已經以免註冊模式填好整筆任務，直到送單才發現手機屬於既有會員。
-    // 重新登入時優先保留畫面上正在編輯的任務，避免雲端舊草稿覆蓋剛剛填好的資料。
+    // 訪客憑證重新初始化時保留正在編輯的任務，避免雲端舊草稿覆蓋目前資料。
     const hasLiveDraft=Boolean(
       document.getElementById('pickup')?.value ||
       document.getElementById('dropoff')?.value ||
@@ -14895,7 +14675,7 @@ activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢�
       const raw = localStorage.getItem(cacheKey(orderId));
       if(!raw) return null;
       const parsed = JSON.parse(raw);
-      return parsed?.order ? parsed : null;
+      return parsed?.order && String(parsed.order.id||parsed.order.orderId||'').trim().toUpperCase()===safeText(orderId).toUpperCase() ? parsed : null;
     }catch(error){ return null; }
   }
 
@@ -14991,7 +14771,7 @@ activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢�
       updatedAtMs:summary.updatedAtMs || 0,
       riderAssigned:rider.assigned === true,
       riderName:rider.name || '',
-      riderId:rider.assigned ? (currentOrderData?.riderId || 'assigned') : '',
+      riderId:rider.assigned ? (String(currentOrderData?.id||currentOrderData?.orderId||'').toUpperCase()===String(summary.orderId||'').toUpperCase() ? (currentOrderData?.riderId||'assigned') : 'assigned') : '',
       riderCurrentLat:rider.currentLat,
       riderCurrentLng:rider.currentLng,
       riderLocationUpdatedAtMs:rider.locationHealth?.updatedAtMs || 0,
@@ -15023,7 +14803,7 @@ activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢�
     try{
       const data=await customerApiFetch(`/api/customer/orders/${encodeURIComponent(id)}/tracking?t=${Date.now()}`);
       if(seq !== fallbackRequestSeq||gate.stopped||window.__ubeeCustomerTrackingGate!==gate||id!==String(currentOrderId||'').toUpperCase()) return null;
-      if(data.success === false || !data.tracking) throw new Error(data.error || '追蹤資料讀取失敗');
+      if(data.success === false || !data.tracking || String(data.tracking.orderId||'').trim().toUpperCase()!==id) throw new Error(data.error || '追蹤資料讀取失敗或訂單不符');
       gate.failures=0;gate.nextAt=0;
       const apiOrder = trackingToOrder(data.tracking);
       apiOrder.updatedAtMs = Math.max(
@@ -15042,6 +14822,9 @@ activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢�
       );
       currentOrderData = merged;
       currentOrderId = id;
+      const key=customerScopedKey('ubee_current_order_id'), stored=localStorage.getItem(key), selection=window.__ubeeCustomerSelectedTracking;
+      if(!['completed','done','cancelled','canceled'].includes(getCustomerCanonicalStatus(merged,''))&&(!stored||stored===id||(selection?.id===id&&selection.owner===String(userId||'')&&selection.previousPointer===stored)))localStorage.setItem(key,id);
+      if(selection?.id===id)window.__ubeeCustomerSelectedTracking=null;
       if(typeof setOrderNo === 'function') setOrderNo(id);
       if(typeof renderTimeline === 'function') renderTimeline(getCustomerCanonicalStatus(merged,''),merged);
       if(typeof syncCustomerLiveTracking === 'function') syncCustomerLiveTracking(merged);
@@ -18109,7 +17892,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       .then(orders=>{state.profileOrders=Array.isArray(orders)?orders.slice(0,100):[];})
       .catch(error=>console.warn('預載我的訂單失敗：',error));
 
-    // RC2：會員等級與成長資料不再預載；訂單與 U幣照常預載。
+    // 僅預載常用地址及訂單。
     
     Promise.allSettled([addressTask,orderTask]).catch(()=>{});
     return true;
@@ -19111,12 +18894,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const params = new URLSearchParams(location.search);
     const orderId = safe(params.get(PUSH_ORDER_PARAM) || params.get(LEGACY_TRACKING_PARAM)).toUpperCase();
     if(!orderId) return false;
-    localStorage.setItem(customerScopedKey('ubee_current_order_id'),orderId);
     try{
-      if(typeof currentOrderId !== 'undefined') currentOrderId = orderId;
-      if(window.__ubeeCustomerTrackingGate?.stopped)window.__ubeeCustomerTrackingGate=null;
+      if(!selectCustomerTrackingOrder(orderId))return false;
       const order = await window.ubeeFetchCustomerTrackingSummary?.(orderId,{silent:true});
       if(order){
+        if(currentOrderId===orderId&&!orderUnsubscribe&&!window.__ubeeCustomerTrackingGate?.stopped)startOrderListener(orderId);
         openActiveTask();
         return true;
       }
@@ -20038,13 +19820,10 @@ html,body{
     const id = String(orderId || '').trim().toUpperCase();
     if(!id) return false;
     try{
-      localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);
-      if(typeof currentOrderId !== 'undefined') currentOrderId = id;
-    }catch(_){ }
-    try{
-      if(window.__ubeeCustomerTrackingGate?.stopped)window.__ubeeCustomerTrackingGate=null;
+      if(!selectCustomerTrackingOrder(id))return false;
       const result=await window.ubeeFetchCustomerTrackingSummary?.(id,{silent:true});
       if(result&&window.UBeeCustomerOpenActiveTask){
+        if(currentOrderId===id&&!orderUnsubscribe&&!window.__ubeeCustomerTrackingGate?.stopped)startOrderListener(id);
         window.UBeeCustomerOpenActiveTask();
         return true;
       }
@@ -20634,16 +20413,11 @@ body{
   font-size:19px!important;
 }
 
-.member-title{
-  font-size:23px!important;
-}
-
 /* 一般說明、卡片與狀態文字 */
 .subtext,
 #step2 > .subtext,
 #step3 > .subtext,
 .content-text,
-.member-sub,
 .info-item-text,
 .quick-guide-text,
 .payment-card-value,
@@ -20661,8 +20435,7 @@ body{
 .payment-card-label,
 .address-display-label,
 #step1 .address-label,
-#step1 .home-estimate-label,
-.member-stat span{
+#step1 .home-estimate-label{
   font-size:14px!important;
 }
 
@@ -22433,7 +22206,6 @@ body:not(.flow-active) .app select,
 }
 
 /* 我的：選單名稱本身已足夠，不再顯示第二行灰字。 */
-#productionOrderFlow .ubee-my-member-copy > small,
 #productionOrderFlow .ubee-my-menu-copy > small {
   display:none !important;
 }
@@ -22521,19 +22293,6 @@ body:not(.flow-active) .app select,
 #productionOrderFlow #flowPageProfile .ubee-my-account-copy strong {display:block!important;max-width:100%!important;overflow:hidden!important;text-overflow:ellipsis!important;font-size:21px!important;font-weight:950!important;color:#161616!important;}
 #productionOrderFlow #flowPageProfile .ubee-my-account-copy span {display:block!important;font-size:12px!important;color:#787e86!important;line-height:1.4!important;}
 #productionOrderFlow #flowPageProfile .ubee-my-account-arrow {grid-column:3!important;grid-row:1!important;justify-self:end!important;color:#9298a1!important;}
-/* Real membership tier data and native progression values. */
-#productionOrderFlow #flowPageProfile .ubee-my-member-card {
- display:block!important;width:100%!important;margin:0 0 13px!important;padding:17px 17px 16px!important;
- background:linear-gradient(125deg,#fff4cb 0%,#ffe7a0 60%,#ffe8b7 100%)!important;
- border:1px solid #efd588!important;border-radius:22px!important;box-shadow:0 5px 18px rgba(166,120,20,.075)!important;
- color:#171717!important;text-align:left!important;
-}
-#productionOrderFlow #flowPageProfile .ubee-my-member-emblem {background:rgba(255,255,255,.7)!important;border:1px solid #e5c875!important;border-radius:13px!important;}
-#productionOrderFlow #flowPageProfile .ubee-my-member-copy small {font-size:12px!important;color:#82672f!important;}
-#productionOrderFlow #flowPageProfile .ubee-my-member-copy strong {font-size:20px!important;font-weight:950!important;color:#2b2518!important;}
-#productionOrderFlow #flowPageProfile .ubee-my-member-progress {height:8px!important;border-radius:999px!important;background:rgba(255,255,255,.7)!important;}
-#productionOrderFlow #flowPageProfile .ubee-my-member-progress span {background:linear-gradient(90deg,#f5bd00,#bd8200)!important;}
-#productionOrderFlow #flowPageProfile .ubee-my-member-meta,#productionOrderFlow #flowPageProfile .ubee-my-member-meta strong {color:#77603b!important;}
 /* Root groups are cards; there are no cloned shortcut/action nodes. */
 #productionOrderFlow #flowPageProfile .ubee-my-groups {display:flex!important;flex-direction:column!important;gap:13px!important;margin:0!important;padding:0!important;}
 #productionOrderFlow #flowPageProfile .ubee-my-group {min-width:0!important;margin:0!important;padding:0!important;}
@@ -22601,9 +22360,8 @@ body:not(.flow-active) .app select,
   font-size:23px!important;line-height:1!important;font-weight:400!important;
 }
 /* Native interaction and focus; no extra delegated listeners. */
-#productionOrderFlow #flowPageProfile .ubee-my-account:active,#productionOrderFlow #flowPageProfile .ubee-my-member-card:active {filter:brightness(.975)!important;}
+#productionOrderFlow #flowPageProfile .ubee-my-account:active {filter:brightness(.975)!important;}
 #productionOrderFlow #flowPageProfile .ubee-my-account:focus-visible,
-#productionOrderFlow #flowPageProfile .ubee-my-member-card:focus-visible,
 #productionOrderFlow #flowPageProfile .ubee-my-menu-item:focus-visible {outline:3px solid #c79500!important;outline-offset:2px!important;}
 @media(max-width:359px){
  #productionOrderFlow #flowPageProfile .ubee-my-scroll {padding-left:11px!important;padding-right:11px!important;}
