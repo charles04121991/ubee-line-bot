@@ -12,7 +12,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
 <!-- UBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261125-customer-v1-7-0-rc6-3-hf4-8-5-lifecycle-rc1-stage3-ui-hf1" rel="manifest"/>
+<link href="/manifest-order.json?v=20261203-customer-v1-7-0-rc6-3-hf4-9-integrated-stability-rc1-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png" rel="icon" sizes="512x512" type="image/png"/>
@@ -22,7 +22,7 @@
 <meta content="UBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="UBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>UBee 跑腿｜HF4.8.5 Lifecycle RC1 Stage 3 UI HF1 (TEST)</title>
+<title>UBee 跑腿｜HF4.9 Customer Integrated Stability RC1 (TEST)</title>
 <!-- UBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- UBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -5358,7 +5358,7 @@ body.ubee-my-subpage-open #productionOrderFlow[data-my-section="rewards"] .ubee-
 
   function read(){
     try{
-      const raw=JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+      const raw=JSON.parse(localStorage.getItem(customerScopedKey(STORAGE_KEY))||'{}');
       return raw && typeof raw==='object' && !Array.isArray(raw) ? raw : {};
     }catch(_){
       return {};
@@ -5376,7 +5376,7 @@ body.ubee-my-subpage-open #productionOrderFlow[data-my-section="rewards"] .ubee-
         .sort((a,b)=>Number(b[1]?.ratedAtMs||0)-Number(a[1]?.ratedAtMs||0))
         .slice(0,MAX_ENTRIES);
 
-      localStorage.setItem(STORAGE_KEY,JSON.stringify(Object.fromEntries(entries)));
+      localStorage.setItem(customerScopedKey(STORAGE_KEY),JSON.stringify(Object.fromEntries(entries)));
     }catch(_){}
   }
 
@@ -6049,7 +6049,7 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
   function open(){
     if(pendingReject)rejectGate();
     gate.classList.add('active');gate.setAttribute('aria-hidden','false');document.body.classList.add('ubee-order-identity-open');setBusy(false);setStatus('');
-    try{nameInput.value=String(localStorage.getItem('ubee_order_identity_name')||'').slice(0,40);phoneInput.value=normalizePhone(localStorage.getItem('ubee_order_identity_phone')||'')}catch(_){}
+    try{nameInput.value=String(localStorage.getItem(customerScopedKey('ubee_order_identity_name'))||'').slice(0,40);phoneInput.value=normalizePhone(localStorage.getItem(customerScopedKey('ubee_order_identity_phone'))||'')}catch(_){}
     setTimeout(()=>{(nameInput.value?phoneInput:nameInput).focus()},80);
     return new Promise((resolve,reject)=>{pendingResolve=resolve;pendingReject=reject});
   }
@@ -6059,7 +6059,7 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
     const phone=normalizePhone(phoneInput.value);phoneInput.value=phone;
     if(name.length<2){setStatus('請填寫下單人本人姓名。','is-error');nameInput.focus();return}
     if(!validPhone(phone)){setStatus('請填寫正確的 09 開頭 10 碼手機號碼。','is-error');phoneInput.focus();return}
-    try{localStorage.setItem('ubee_order_identity_name',name);localStorage.setItem('ubee_order_identity_phone',phone)}catch(_){}
+    try{localStorage.setItem(customerScopedKey('ubee_order_identity_name'),name);localStorage.setItem(customerScopedKey('ubee_order_identity_phone'),phone)}catch(_){}
     setBusy(true,'正在建立安全使用身分，完成後會直接繼續送單。');
     try{
       const data=await rawApi('/api/customer-guest/session',{method:'POST',body:JSON.stringify({name,phone,serviceCity:(typeof selectedServiceCity!=='undefined'?selectedServiceCity:''),agreements:{terms:true,privacy:true,pricing:true,prohibitedTasks:true,agreedAtClient:new Date().toISOString()}})});
@@ -6082,6 +6082,7 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
       if(typeof currentCustomer!=='undefined')currentCustomer=confirmedMe.customer;
       if(typeof userId!=='undefined')userId=String(customer.customerId);
       window.__ubeeCurrentCustomer=confirmedMe.customer;
+      try{localStorage.setItem(customerScopedKey('ubee_order_identity_name'),name);localStorage.setItem(customerScopedKey('ubee_order_identity_phone'),phone);localStorage.removeItem('ubee_order_identity_name:guest');localStorage.removeItem('ubee_order_identity_phone:guest');}catch(_){}
       const resolve=pendingResolve;pendingResolve=pendingReject=null;close();resolve?.(String(customer.customerId));
     }catch(error){
       setBusy(false);setStatus(error.message||'目前無法建立使用身分，請稍後再試。','is-error');
@@ -6097,16 +6098,17 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
   window.UBeeOrderIdentityGate=Object.freeze({open,close,isOpen:()=>gate.classList.contains('active')});
   window.ensureCustomerSessionForOrder=async function(){
     const existing=(()=>{try{return (typeof currentCustomer!=='undefined'&&currentCustomer)||window.__ubeeCurrentCustomer||null}catch(_){return null}})();
-    if(existing?.authMode==='guest_order'&&/^customer_[a-f0-9]{32}$/.test(String(existing?.customerId||'')))return String(existing.customerId);
+    // Always verify server session before order creation; in-memory identity is not authentication.
     try{
       const me=await rawApi('/api/customer-guest/me');
       if(/^customer_[a-f0-9]{32}$/.test(String(me?.customer?.customerId||''))){
+        if(existing?.customerId&&existing.customerId!==me.customer.customerId){reloadForCustomerContextChange('tasks');const e=new Error('訂單憑證已變更。');e.code='CUSTOMER_CONTEXT_CHANGED';throw e;}
         if(typeof currentCustomer!=='undefined')currentCustomer=me.customer;
         if(typeof userId!=='undefined')userId=String(me.customer.customerId);
         window.__ubeeCurrentCustomer=me.customer;
         return String(me.customer.customerId);
       }
-    }catch(error){if(error.status!==401)console.warn('UBee Session 探測失敗：',error)}
+    }catch(error){if(error.status!==401)throw error; if(existing?.customerId){redirectToCustomerLogin();throw error;}}
     return open();
   };
 })();
@@ -6750,40 +6752,39 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('UBee 訂單憑證連線異常',message)}
+const UBEE_CUSTOMER_RELEASE='20261203-customer-v1-7-0-rc6-3-hf4-9-integrated-stability-rc1-test';
+function customerScopedKey(base){return base+':'+(userId||'guest');}
+function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
+  const hadOwner=Boolean(userId||currentCustomer?.customerId);
+  if(hadOwner)window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;
   currentCustomer=null;userId='';window.__ubeeCurrentCustomer=null;
-  console.warn('UBee 本裝置訪客憑證已失效；下次送單時須重新填寫聯絡資料。');
+  window.__ubeeCustomerOrdersCache=null;window.__ubeeCustomerOrdersFetchedAt=0;
+  try{clearCurrentOrderCache()}catch(_){}
+  if(hadOwner)reloadForCustomerContextChange('home');
 }
-
-async function customerApiFetch(url, options = {}){
-  const response = await fetch(url, {
-    ...options,
-    credentials:'include',
-    cache:options.cache || 'no-store',
-    headers:{
-      'Accept':'application/json',
-      ...(options.body ? {'Content-Type':'application/json'} : {}),
-      ...(options.headers || {})
-    }
-  });
-  const data = await response.json().catch(() => ({}));
-  if(response.status === 401){
-    // 背景更新（訂單、通知、成長、地址、雲端草稿）不可強制打開登入畫面。
-    // 只有客人主動按「建立訂單」的操作才允許顯示登入提示。
-    const error = new Error(data.message || '本裝置訂單憑證已失效，請重新確認下單聯絡資料。');
-    error.code = data.code || 'CUSTOMER_LOGIN_REQUIRED';
-    error.status = 401;
-    if(options.authPrompt === true){
-      redirectToCustomerLogin();
-    }
-    throw error;
+async function customerFetchJson(url,options={}){
+  const {timeoutMs=20000,authPrompt,signal:externalSignal,...fetchOptions}=options;
+  const controller=new AbortController(),abort=()=>controller.abort();
+  if(externalSignal?.aborted)abort();else externalSignal?.addEventListener('abort',abort,{once:true});
+  const timer=setTimeout(abort,timeoutMs);
+  try{
+    const response=await fetch(url,{...fetchOptions,credentials:'include',cache:fetchOptions.cache||'no-store',headers:{Accept:'application/json',...(fetchOptions.body?{'Content-Type':'application/json'}:{}),...(fetchOptions.headers||{})},signal:controller.signal});
+    let data;try{data=await response.json()}catch(error){if(controller.signal.aborted)throw error;const e=new Error('伺服器暫時無法回傳有效資料，請稍後再試。');e.status=response.status;e.code='CUSTOMER_API_INVALID_RESPONSE';throw e;}return {response,data};
+  }catch(error){if(controller.signal.aborted){const e=new Error(String(fetchOptions.method||'GET').toUpperCase()==='GET'?'讀取逾時，請稍後再試。':'操作結果尚未確認，請先查詢原操作結果，勿重複送出。');e.code='CUSTOMER_API_TIMEOUT';throw e;}if(error instanceof TypeError){const e=new Error(String(fetchOptions.method||'GET').toUpperCase()==='GET'?'網路連線異常，請稍後再試。':'網路中斷，操作結果尚未確認；請先查詢原操作。');e.code='CUSTOMER_API_NETWORK';throw e;}throw error;}
+  finally{clearTimeout(timer);externalSignal?.removeEventListener('abort',abort);}
+}
+async function customerApiFetch(url,options={}){
+  const owner=userId;
+  const {response,data}=await customerFetchJson(url,options);
+  const serverOwner=response.headers.get('X-UBee-Customer-Id');
+  if(owner&&serverOwner&&serverOwner!==owner){reloadForCustomerContextChange('tasks');const e=new Error('本裝置訂單憑證已變更。');e.code='CUSTOMER_CONTEXT_CHANGED';throw e;}
+  if(owner!==userId){const e=new Error('訂單憑證已變更，請重新讀取。');e.code='CUSTOMER_CONTEXT_CHANGED';throw e;}
+  if(response.status===401){
+    const e=new Error(data.message||'本裝置訂單憑證已失效。');e.code=data.code||'CUSTOMER_LOGIN_REQUIRED';e.status=401;
+    if(owner)redirectToCustomerLogin();throw e;
   }
-  if(!response.ok || data.success === false){
-    const error = new Error(data.message || data.error || `系統暫時無法處理（${response.status}）`);
-    error.code = data.code || '';
-    error.status = response.status;
-    throw error;
-  }
+  if(!response.ok||data.success===false){const e=new Error(data.message||data.error||`系統暫時無法處理（${response.status}）`);e.code=data.code||'';e.status=response.status;throw e;}
   return data;
 }
 let currentStep = 1;
@@ -10145,6 +10146,7 @@ function getInitialOpenAction(){
     params.get('open') ||
     params.get('page') ||
     params.get('action') ||
+    params.get('tab') ||
     ''
   ).trim().toLowerCase();
 
@@ -10169,7 +10171,7 @@ function handleInitialOpenAction(){
   // action=new 是 PWA／網址快捷下單，不再屬於底部主導航。
   if(action === 'new'){
     window.__UBEE_PENDING_INITIAL_NAV__='';
-    return window.openUBeeNewTaskPage?.() || window.openUBeeSystemOrderFlow?.({fresh:true,source:'initial-url'});
+    return typeof window.openUBeeNewTaskPage==='function'?window.openUBeeNewTaskPage():window.openUBeeSystemOrderFlow?.({fresh:true,source:'initial-url'});
   }
 
   window.__UBEE_PENDING_INITIAL_NAV__=action;
@@ -10448,6 +10450,13 @@ function goPrev(){
   showHomeTab();
 }
 
+async function customerDraftOperationFingerprint(payload,approved){
+  const ignored=new Set(['quoteId','quotedAtMs','quoteExpiresAtMs','clientSubmittedAtMs','estimatedCompletionMinutes','dynamicPricingFee','fareMode','locationConfirmed','pickupLat','pickupLng','dropoffLat','dropoffLng','dropoff2Lat','dropoff2Lng','pickupPlaceId','dropoffPlaceId','dropoff2PlaceId']);
+  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).filter(k=>!ignored.has(k)).sort().map(k=>[k,canonical(v[k])])):v;
+  const stable=Object.fromEntries(Object.entries(payload).filter(([k])=>!ignored.has(k)));
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(canonical({payload:stable,approved:{base:approved.base,advance:approved.advance,payable:approved.payable}}))));
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
 function getPayload(){
   const pickup = qs('pickup').value.trim();
   const dropoff = qs('dropoff').value.trim();
@@ -10860,11 +10869,7 @@ async function renderEstimate(){
       params.set('dropoff2Lng', String(dropoff2Lng));
     }
 
-    const res = await fetch(`/api/quote?${params.toString()}`, {
-      cache:'no-store'
-    });
-
-    const data = await res.json().catch(() => ({}));
+    const {response:res,data}=await customerFetchJson(`/api/quote?${params.toString()}`,{cache:'no-store',timeoutMs:30000});
 
     if(requestId !== quoteRequestSequence){
       return null;
@@ -11243,7 +11248,7 @@ function getFirstMoneyValue(order, fields){
 
 function clearCurrentOrderCache(){
   localStorage.removeItem(
-    'ubee_current_order_id'
+    customerScopedKey('ubee_current_order_id')
   );
 
   currentOrderId = '';
@@ -11346,6 +11351,12 @@ function captureApprovedCustomerCheckoutPricing(){
 }
 
 async function createOrder(options = {}){
+  if(!options.hf49Lock&&navigator.locks?.request){
+    return navigator.locks.request('ubee-customer-checkout-v2',{ifAvailable:true},lock=>{
+      if(!lock){const error=new Error('另一個視窗正在送單，請先確認該操作結果。');if(options.propagateError===true)throw error;showUBeeCustomerNativeAlert(error.message);return;}
+      return __ubeeOriginalCreateOrder({...options,hf49Lock:true});
+    });
+  }
   if(isSubmittingOrder){
     return;
   }
@@ -11381,13 +11392,23 @@ async function createOrder(options = {}){
     const ensuredCustomerId = typeof window.ensureCustomerSessionForOrder === 'function'
       ? await window.ensureCustomerSessionForOrder() : String(userId || currentCustomer?.customerId || '').trim();
     if(!/^customer_[a-f0-9]{32}$/.test(String(ensuredCustomerId||'')))throw new Error('目前無法建立安全的客戶使用身分，請稍後再試。');
-    const operationStorageKey='ubee_pending_order_operation_v1:'+ensuredCustomerId;
-    let operationKey=localStorage.getItem(operationStorageKey)||'';
+    const operationStorageKey='ubee_pending_order_operation_v2:'+ensuredCustomerId;
+    const oldOperationStorageKey='ubee_pending_order_operation_v1:'+ensuredCustomerId;
+    const draftFingerprint=await customerDraftOperationFingerprint(getPayload(),approved);
+    let pending=null;try{pending=JSON.parse(localStorage.getItem(operationStorageKey)||'null')}catch(_){}
+    let operationKey=pending?.key||localStorage.getItem(oldOperationStorageKey)||'';
+    if(operationKey&&pending?.fingerprint!==draftFingerprint){
+      const previous=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey)+'/abandon',{method:'POST',body:'{}'});
+      if(previous.orderId){localStorage.removeItem(operationStorageKey);localStorage.removeItem(oldOperationStorageKey);throw new Error('上一筆送單已建立（'+previous.orderId+'），請先至我的訂單確認，再送出本次新任務。');}
+      if(!previous.abandoned)throw new Error('上一筆送單結果尚未確認，請勿重複建立。');
+      localStorage.removeItem(operationStorageKey);localStorage.removeItem(oldOperationStorageKey);operationKey='';pending=null;
+    }
     let data=null;
     let payload={};
     if(operationKey){
       const recovered=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey));
       if(recovered.orderId)data=recovered;
+      else if(recovered.abandoned){localStorage.removeItem(operationStorageKey);operationKey='';pending=null;}
     }
     if(!data){
     invalidateQuote();
@@ -11429,6 +11450,8 @@ async function createOrder(options = {}){
 
     btn.innerText = '建立訂單中...';
     payload = getPayload();
+    const actualFingerprint=await customerDraftOperationFingerprint(payload,approved);
+    if(actualFingerprint!==draftFingerprint){for(const id of ['flowAgree','agreeCheck']){const el=document.getElementById(id);if(el)el.checked=false;}throw new Error('任務內容已更新，請重新確認資料及費用後送出。');}
     // RC6: legacy wallet input removed; backend also rejects new redemption attempts.
     payload.checkoutExpectedPayableTotal = approved.payable;
 
@@ -11438,7 +11461,7 @@ async function createOrder(options = {}){
 
     if(!operationKey){
       operationKey=Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>b.toString(16).padStart(2,'0')).join('');
-      localStorage.setItem(operationStorageKey,operationKey);
+      localStorage.setItem(operationStorageKey,JSON.stringify({key:operationKey,fingerprint:draftFingerprint}));
     }
     payload.idempotencyKey=operationKey;
     try{
@@ -11447,7 +11470,7 @@ async function createOrder(options = {}){
       // Do not generate another key when the write outcome is unknown.
       const recovered=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey)).catch(()=>null);
       if(recovered?.orderId)data=recovered;
-      else throw err;
+      else {if(recovered?.abandoned)localStorage.removeItem(operationStorageKey);throw err;}
     }
     }
 
@@ -11476,7 +11499,7 @@ async function createOrder(options = {}){
     }
 
     // HttpOnly session and server response are authoritative; storage may be disabled.
-    try{localStorage.setItem('ubee_current_order_id', String(currentOrderId));if(localStorage.getItem(operationStorageKey)===operationKey)localStorage.removeItem(operationStorageKey)}
+    try{localStorage.setItem(customerScopedKey('ubee_current_order_id'), String(currentOrderId));if(JSON.parse(localStorage.getItem(operationStorageKey)||'null')?.key===operationKey)localStorage.removeItem(operationStorageKey)}
     catch(error){console.warn('UBee 訂單已建立，本機快取無法寫入：',error)}
 
     // Post-create presentation failures must never ask customer to submit again.
@@ -11667,10 +11690,14 @@ async function confirmPaid({skipDialog=false}={}){
       return;
     }
 
-    const data =
-      await submitPaymentMethodToServer(
-        'cash'
-      );
+    const paymentOrderId=String(currentOrderId||'');
+    let data;try{data=await submitPaymentMethodToServer('cash');}catch(error){
+      const recovered=await customerApiFetch('/api/orders/'+encodeURIComponent(paymentOrderId)).catch(()=>null);
+      const s=recovered?.summary;
+      if(s&&String(currentOrderId)===paymentOrderId){currentOrderData=mergeCustomerOrderState(currentOrderData||{},s,'payment-recovery');renderTimeline(currentOrderData.status,currentOrderData);if(s.paymentMethod==='cash'&&s.paymentStatus==='cash_on_delivery'&&!['cancelled','canceled','completed','done'].includes(s.status)&&s.postPickupCancellationRequested!==true){data={...s,success:true,isCashOrder:true,cashCollectAmount:s.customerPayableTotal};}else throw error;}else throw error;
+    }
+    if(String(currentOrderId)!==paymentOrderId)return;
+    if(['cancelled','canceled','completed','done'].includes(String(currentOrderData?.status||''))||currentOrderData?.postPickupCancellationRequested===true){renderTimeline(currentOrderData.status,currentOrderData);return;}
 
     // 付款方式以後端成功且欄位完整的回應為準；不可用前端預設值假裝已派單。
     if(!data || data.success!==true || !String(data.status||'').trim() ||
@@ -11679,8 +11706,9 @@ async function confirmPaid({skipDialog=false}={}){
       throw new Error('現金單確認結果不完整，請使用此筆訂單重試確認，不要再次建立新訂單。');
     }
 
-    currentOrderData = {
-      ...(currentOrderData || {}),
+    currentOrderData = mergeCustomerOrderState(currentOrderData||{}, {
+      statusUpdatedAtMs:Number(data.statusUpdatedAtMs||0),
+      customerTrackingStatus:data.customerTrackingStatus||data.status,
 
       status:
         data.status ||
@@ -11714,7 +11742,7 @@ async function confirmPaid({skipDialog=false}={}){
         data.advancePayment ||
         currentOrderData?.advancePayment ||
         0
-    };
+    },'payment-confirmation');
 
     qs('paymentInfo').innerHTML = `
       <div class="step5-payment-confirmed-compact">
@@ -11761,11 +11789,8 @@ async function cancelOrder(orderIdOverride=''){
   isCancellingOrder=true;
   try{
     // Always get an authoritative fee BEFORE asking for consent.
-    const previewRes=await fetch(`/api/customer/orders/${encodeURIComponent(targetOrderId)}/cancellation-preview`,{
-      method:'GET',credentials:'include',cache:'no-store'
-    });
-    const preview=await previewRes.json().catch(()=>({}));
-    if(!previewRes.ok||preview.success!==true)throw new Error(preview.message||'無法確認取消規則，請稍後再試。');
+    const preview=await customerApiFetch(`/api/customer/orders/${encodeURIComponent(targetOrderId)}/cancellation-preview`);
+    if(preview.success!==true)throw new Error(preview.message||'無法確認取消規則，請稍後再試。');
     let data=preview.mode==='recovered'?preview:null;
     if(!data){
     const postPickup=preview.mode==='post_pickup_request';
@@ -11779,16 +11804,15 @@ async function cancelOrder(orderIdOverride=''){
     });
     if(!ok)return {success:false,cancelledByCustomer:true};
     try{
-    const res=await fetch('/cancel-order',{
-      method:'POST',headers:{'Content-Type':'application/json'},credentials:'include',
+    data=await customerApiFetch('/cancel-order',{
+      method:'POST',
       body:JSON.stringify({
         orderId:targetOrderId,
         expectedCancellationFee:Number(preview.fee||0),
         postPickupCancellationAcknowledged:postPickup,
       })
     });
-    data=await res.json().catch(()=>({}));
-    if(!res.ok||data.success!==true)throw new Error(data.message||data.error||'取消失敗');
+    if(data.success!==true)throw new Error(data.message||data.error||'取消失敗');
     }catch(err){
       const recovered=await customerApiFetch(`/api/customer/orders/${encodeURIComponent(targetOrderId)}/cancellation-preview`).catch(()=>null);
       if(recovered?.mode==='recovered')data=recovered;else throw err;
@@ -13359,6 +13383,7 @@ function startOrderListener(orderId){
     inFlight = true;
     try{
       const data = await customerApiFetch(`/api/orders/${encodeURIComponent(safeOrderId)}?t=${Date.now()}`);
+      if(stopped||safeOrderId!==String(currentOrderId||'').toUpperCase())return;
 
       const incomingOrder = {
         ...(data.summary || {}),
@@ -13416,7 +13441,7 @@ function startOrderListener(orderId){
         order;
       window.__ubeeCustomerMainOrderSyncAtMs = Date.now();
       currentOrderId = safeOrderId;
-      localStorage.setItem('ubee_current_order_id', safeOrderId);
+      localStorage.setItem(customerScopedKey('ubee_current_order_id'), safeOrderId);
       setOrderNo(safeOrderId);
       renderTimeline(getCustomerCanonicalStatus(order,'pending_payment'), order);
       syncCustomerLiveTracking(order);
@@ -13687,10 +13712,12 @@ function renderOrderList(el, orders, emptyText){
 const UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY='ubee_customer_order_list_cache_v1';
 const UBEE_CUSTOMER_ORDER_LIST_CACHE_MS=45000;
 let ubeeCustomerOrdersRequestPromise=null;
+let customerOrdersNextCursor=null;
+let customerOrdersExtraPages=[];
 
 function readCustomerOrderListSessionCache(){
   try{
-    const parsed=JSON.parse(sessionStorage.getItem(UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY)||'null');
+    const parsed=JSON.parse(sessionStorage.getItem(customerScopedKey(UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY))||'null');
     if(!parsed || !Array.isArray(parsed.orders))return null;
     const fetchedAt=Math.max(0,Number(parsed.fetchedAt||0));
     return {orders:parsed.orders,fetchedAt};
@@ -13698,6 +13725,8 @@ function readCustomerOrderListSessionCache(){
 }
 
 function getCachedCustomerOrders(maxAgeMs=Infinity){
+  if(!userId)return null;
+  if(window.__ubeeCustomerOrdersCacheOwner!==userId){window.__ubeeCustomerOrdersCache=null;window.__ubeeCustomerOrdersFetchedAt=0;}
   let orders=Array.isArray(window.__ubeeCustomerOrdersCache)?window.__ubeeCustomerOrdersCache:null;
   let fetchedAt=Math.max(0,Number(window.__ubeeCustomerOrdersFetchedAt||0));
   if(!orders){
@@ -13705,7 +13734,7 @@ function getCachedCustomerOrders(maxAgeMs=Infinity){
     if(stored){
       orders=stored.orders;
       fetchedAt=stored.fetchedAt;
-      window.__ubeeCustomerOrdersCache=orders;
+      window.__ubeeCustomerOrdersCacheOwner=userId;window.__ubeeCustomerOrdersCache=orders;
       window.__ubeeCustomerOrdersFetchedAt=fetchedAt;
     }
   }
@@ -13716,11 +13745,11 @@ function getCachedCustomerOrders(maxAgeMs=Infinity){
 }
 
 function saveCustomerOrderListCache(orders){
-  const safe=Array.isArray(orders)?orders.slice(0,100):[];
+  const safe=Array.isArray(orders)?orders:[];
   const fetchedAt=Date.now();
-  window.__ubeeCustomerOrdersCache=safe;
+  window.__ubeeCustomerOrdersCacheOwner=userId;window.__ubeeCustomerOrdersCache=safe;
   window.__ubeeCustomerOrdersFetchedAt=fetchedAt;
-  try{sessionStorage.setItem(UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY,JSON.stringify({orders:safe,fetchedAt}));}catch(_){}
+  try{sessionStorage.setItem(customerScopedKey(UBEE_CUSTOMER_ORDER_LIST_CACHE_KEY),JSON.stringify({orders:safe,fetchedAt}));}catch(_){}
   return safe;
 }
 
@@ -13733,8 +13762,18 @@ async function loadCustomerOrders(options={}){
   if(ubeeCustomerOrdersRequestPromise)return ubeeCustomerOrdersRequestPromise;
 
   ubeeCustomerOrdersRequestPromise=(async()=>{
-    const data=await customerApiFetch(`/api/customer/orders?limit=${limit}`);
-    return saveCustomerOrderListCache(Array.isArray(data.orders)?data.orders:[]);
+    const data=await customerApiFetch(`/api/customer/orders?limit=${limit}&includeActive=1`);
+    const activeOrders=Array.isArray(data.activeOrders)?data.activeOrders:[];
+    const fresh=new Map([...(data.orders||[]),...activeOrders].map(o=>[o.id,o]));
+    // Previously loaded history is kept; refresh any formerly active row that is now outside the first page.
+    const terminal=new Set(['completed','done','cancelled','canceled']);
+    const oldActive=(getCachedCustomerOrders(Infinity)?.orders||[]).filter(o=>!terminal.has(String(o.status||'').toLowerCase())&&!fresh.has(o.id));
+    for(const previous of oldActive){try{const detail=await customerApiFetch('/api/orders/'+encodeURIComponent(previous.id));if(detail.summary)fresh.set(previous.id,detail.summary);}catch(error){if(error.status!==404&&error.status!==403)throw error;}}
+    customerOrdersNextCursor=customerOrdersExtraPages.length?customerOrdersNextCursor:data.nextCursor;
+    customerOrdersExtraPages=customerOrdersExtraPages.map(o=>fresh.get(o.id)||o).filter(o=>terminal.has(String(o.status||'').toLowerCase())||fresh.has(o.id));
+    const merged=new Map([...customerOrdersExtraPages.map(o=>[o.id,o]),...fresh]);
+    return saveCustomerOrderListCache([...merged.values()].sort((a,b)=>(b.createdAtMs||b.updatedAtMs||0)-(a.createdAtMs||a.updatedAtMs||0)));
+
   })();
 
   try{return await ubeeCustomerOrdersRequestPromise;}
@@ -13751,7 +13790,7 @@ async function renderRecentTasks(){
 
   if(!userId){
     el.innerHTML =
-      '會員資料載入中，請稍後再查看最近任務。';
+      '尚未建立本裝置訂單憑證。';
     return;
   }
 
@@ -13818,7 +13857,7 @@ function renderCustomerActiveTask(){
 function getSavedCustomerAddress(){
   const raw =
     localStorage.getItem(
-      'ubee_customer_home_address'
+      customerScopedKey('ubee_customer_home_address')
     ) || '';
 
   if(!raw){
@@ -13893,7 +13932,7 @@ function saveCustomerAddressData(address, phone){
   }
 
   localStorage.setItem(
-    'ubee_customer_home_address',
+    customerScopedKey('ubee_customer_home_address'),
 
     JSON.stringify({
       address:cleanAddress,
@@ -14070,7 +14109,7 @@ function fillSavedAddress(){
 
 function clearSavedAddress(){
   localStorage.removeItem(
-    'ubee_customer_home_address'
+    customerScopedKey('ubee_customer_home_address')
   );
 
   if(qs('customerAddressInput')){
@@ -14105,22 +14144,25 @@ async function initPage(options = {}){
   try{
     setSubmitButton('正在載入 UBee...',true);
     currentCustomer=null;userId='';
-    const authResponse=await fetch('/api/customer-guest/me',{credentials:'include',cache:'no-store',headers:{Accept:'application/json'}});
-    const authData=await authResponse.json().catch(()=>({}));
+    const {response:authResponse,data:authData}=await customerFetchJson('/api/customer-guest/me');
+    if(!authResponse.ok&&authResponse.status!==401)throw new Error(authData.message||'訂單憑證暫時無法確認。');
     if(authResponse.ok&&authData.customer?.authMode==='guest_order'&&authData.customer?.customerId){currentCustomer=authData.customer;userId=String(currentCustomer.customerId||'');window.__ubeeCurrentCustomer=currentCustomer}else{window.__ubeeCurrentCustomer=null}
 
-    window.UBeeCustomerAuthHost?.hide();setSubmitButton('確認並建立任務',false);handleInitialOpenAction();
+    window.UBeeCustomerAuthHost?.hide();setSubmitButton('確認並建立任務',false);
     ensureCustomerInitialLocationGate();customerPageInitialized=true;return true;
   }catch(error){console.error('UBee 用戶端初始化失敗：',error);setSubmitButton('系統暫時無法連線',true);showUBeeCustomerNativeAlert?.(error.message||'UBee 暫時無法連線，請稍後再試。');return false}
 }
 
 async function initCachedOrder(){
-  const cachedOrderId = String(localStorage.getItem('ubee_current_order_id') || '').trim().toUpperCase();
+  if(getInitialOpenAction()||window.UBeePrimaryNavigation?.hasUserNavigated?.())return;
+  const cachedOrderId = String(localStorage.getItem(customerScopedKey('ubee_current_order_id')) || (userId?localStorage.getItem('ubee_current_order_id'):'') || '').trim().toUpperCase();
   if(!cachedOrderId) return;
 
   try{
     const data = await customerApiFetch(`/api/orders/${encodeURIComponent(cachedOrderId)}?t=${Date.now()}`);
+    if(getInitialOpenAction()||window.UBeePrimaryNavigation?.hasUserNavigated?.())return;
     const order = { ...(data.summary || {}), id:cachedOrderId };
+    if(userId){localStorage.setItem(customerScopedKey('ubee_current_order_id'),cachedOrderId);if(localStorage.getItem('ubee_current_order_id')===cachedOrderId)localStorage.removeItem('ubee_current_order_id');}
     const status = String(order.status || '').toLowerCase();
     if(['completed','done','cancelled','canceled'].includes(status)){
       clearCurrentOrderCache();
@@ -14135,7 +14177,7 @@ async function initCachedOrder(){
     renderTimeline(order.status || 'pending_payment', order);
     startOrderListener(cachedOrderId);
   }catch(error){
-    if(error.status === 404){
+    if(error.status === 404||error.status===403){
       clearCurrentOrderCache();
       showOnlyStep(1);
     }else if(error.status !== 401){
@@ -14173,19 +14215,9 @@ const UBeeEnhancements = (() => {
     return id;
   }
 
-  function migrateLegacyLocalData(){
-    const owner=customerStorageId();
-    if(!owner)return;
-    const pairs=[[BASE_KEYS.draft,draftKey()],[BASE_KEYS.addresses,addressesKey()]];
-    pairs.forEach(([legacyKey,targetKey])=>{
-      const legacyValue=localStorage.getItem(legacyKey);
-      if(legacyValue!==null && localStorage.getItem(targetKey)===null){
-        localStorage.setItem(targetKey,legacyValue);
-      }
-      // 舊版未分帳號的資料完成一次性遷移後即移除，避免其他帳號讀到。
-      localStorage.removeItem(legacyKey);
-    });
-  }
+  // Unscoped historical drafts/addresses have no verifiable owner; never attach them to a new guest.
+  // Leave originals untouched for migration review; current scoped data remains authoritative.
+  function migrateLegacyLocalData(){}
 
   function draftTimeMs(d){
     if(!d||typeof d!=='object')return 0;
@@ -14212,6 +14244,7 @@ const UBeeEnhancements = (() => {
   }
 
   function writeLocalDraft(d){
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return;
     if(!d||typeof d!=='object')return;
     localStorage.setItem(draftKey(),JSON.stringify(d));
   }
@@ -14278,13 +14311,14 @@ const UBeeEnhancements = (() => {
   }
 
   async function persistCloudDraft(d,generation=state.draftGeneration,editSeq=state.editSeq){
-    if(!customerStorageId()||!isMeaningfulDraft(d)||generation!==state.draftGeneration)return null;
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING||!customerStorageId()||!isMeaningfulDraft(d)||generation!==state.draftGeneration)return null;
+    const owner=customerStorageId();
     try{
       const data=await cloudDraftFetch({
         method:'PUT',
         body:JSON.stringify({draft:d,deviceId:getDeviceId()})
       });
-      if(generation!==state.draftGeneration)return data;
+      if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING||owner!==customerStorageId()||generation!==state.draftGeneration)return data;
       state.cloudRevision=Math.max(0,Number(data?.revision||0));
       // 只有在送出期間沒有新的本機編輯時，才用伺服器正規化後的資料回寫本機。
       if(editSeq===state.editSeq && data?.draft){
@@ -14301,7 +14335,7 @@ const UBeeEnhancements = (() => {
     try{
       const liveOrderId=String(
         (typeof currentOrderId!=='undefined' ? currentOrderId : '') ||
-        localStorage.getItem('ubee_current_order_id') ||
+        localStorage.getItem(customerScopedKey('ubee_current_order_id')) ||
         ''
       ).trim();
 
@@ -14328,6 +14362,7 @@ const UBeeEnhancements = (() => {
   }
 
   function saveDraft(){
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return;
     if(shouldSuppressFormalOrderDraftAutosave()){
       clearTimeout(state.draftTimer);
       clearTimeout(state.cloudDraftTimer);
@@ -14505,6 +14540,7 @@ const UBeeEnhancements = (() => {
   }
 
   function flushDraftToCloud(){
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return;
     const owner=customerStorageId();
     if(!owner)return;
     const d=readLocalDraft();
@@ -14544,7 +14580,7 @@ const UBeeEnhancements = (() => {
 
   function applyOrder(order){serviceGroup=order.serviceGroup||'send';renderServiceGrid(serviceGroup);const candidate=(serviceGroups[serviceGroup]||[]).find(x=>x.title===(order.serviceType||''))||(serviceGroups[serviceGroup]||[])[0];if(candidate){serviceType=candidate.title;renderCategoryBox(candidate)}serviceCategory=order.serviceCategory||serviceCategory;serviceMode=resolveClientServiceMode(serviceGroup,order.serviceType||serviceType);speedType=order.speedType||order.speed||'standard';orderTimingType=order.orderTimingType||'immediate';scheduleGoal=order.scheduleGoal||'pickup_at';setValue('pickup',order.pickup||order.pickupAddress);setValue('dropoff',order.dropoff||order.dropoffAddress);setValue('pickupPhone','');setValue('dropoffPhone','');setValue('pickupAddressNote',order.pickupAddressNote||'');setValue('dropoffAddressNote',order.dropoffAddressNote||'');setValue('note',order.note||order.item||'');setValue('advancePayment','0');state.shoppingItems=Array.isArray(order.shoppingItems)?order.shoppingItems.map(x=>({...x,id:uid()})):[];renderShoppingItems();updateTaskPathText();applyDynamicFields();selectOrderTimingType(orderTimingType);invalidateRoute();invalidateQuote();showHomeTab();scheduleRouteRefresh();scheduleQuoteRefresh();scheduleDraft()}
   function reorder(id){const order=state.lastOrders.get(id);if(order)applyOrder(order)}
-  function openOrder(id){const order=state.lastOrders.get(id);if(!order)return;currentOrderId=id;currentOrderData=order;localStorage.setItem('ubee_current_order_id',id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
+  function openOrder(id){const order=state.lastOrders.get(id);if(!order)return;currentOrderId=id;currentOrderData=order;localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
   function renderOrderCards(el,orders,emptyText){if(!el)return;if(!orders.length){el.textContent=emptyText;return}state.lastOrders.clear();orders.forEach(o=>state.lastOrders.set(o.id,o));el.innerHTML=orders.map(o=>{const pickup=o.pickup||o.pickupAddress||'-',dropoff=o.dropoff||o.dropoffAddress||'-',total=getCustomerPayableTotal(o),status=getStatusLabel(o.status),done=['completed','done'].includes(String(o.status));return `<div class="order-history-card"><div style="font-size:16px;font-weight:1000">${escapeAttr(o.serviceType||'UBee 跑腿任務')}</div><div class="field-help">${escapeAttr(status)}・${escapeAttr(formatOrderTime(o.createdAtMs||o.createdAt||o.updatedAtMs||o.updatedAt))}<br>${escapeAttr(pickup)} → ${escapeAttr(dropoff)}<br>${renderCustomerOrderListEtaHtml(o)}金額：${total>0?`NT$${Math.round(total)}`:'-'}</div><div class="order-card-actions"><button type="button" onclick="UBeeEnhancements.openOrder('${o.id}')">查看明細</button>${done?`<button type="button" onclick="UBeeEnhancements.reorder('${o.id}')">再叫一次</button>`:''}</div></div>`}).join('')}
 
   async function beforeCreate(){clearFieldErrors();renderSystemCheck();return true}
@@ -14639,10 +14675,11 @@ async function activateUBeeCustomerRuntime(options = {}){
 
   if(!ubeeCustomerRuntimeStarted){
     ubeeCustomerRuntimeStarted = true;
-    if(currentCustomer?.customerId){
-      initCachedOrder();
-    }
     await UBeeEnhancements.init();
+    if(window.UBeePrimaryNavigation?.hasUserNavigated?.())return true;
+    if(getInitialOpenAction()){handleInitialOpenAction();return true;}
+    if(currentCustomer?.customerId&&!new URLSearchParams(location.search).has('orderId')&&!new URLSearchParams(location.search).has('notificationId'))await initCachedOrder();
+    if(window.UBeePrimaryNavigation?.hasUserNavigated?.())return true;
   }else{
     // 使用者可能已經以免註冊模式填好整筆任務，直到送單才發現手機屬於既有會員。
     // 重新登入時優先保留畫面上正在編輯的任務，避免雲端舊草稿覆蓋剛剛填好的資料。
@@ -14674,7 +14711,7 @@ async function activateUBeeCustomerRuntime(options = {}){
     if(typeof window.openUBeeSystemOrderFlow === 'function'){
       window.openUBeeSystemOrderFlow({fresh:false});
       // V1.7: default landing is informational; return to live order if cached tracking exists.
-      if(!getInitialOpenAction() && !options.target && !String(localStorage.getItem('ubee_current_order_id')||'')){
+      if(!getInitialOpenAction() && !options.target && !String(localStorage.getItem(customerScopedKey('ubee_current_order_id'))||'')){
         window.UBeePrimaryNavigation?.open?.('home',{source:'runtime',skipHistory:true});
       }
     }else{
@@ -14776,7 +14813,7 @@ activateUBeeCustomerRuntime();
       setCreateOrderNetworkLock(false);
       hideStatus();
       try{
-        const cachedId = String((typeof currentOrderId !== 'undefined' ? currentOrderId : '') || localStorage.getItem('ubee_current_order_id') || '').trim();
+        const cachedId = String((typeof currentOrderId !== 'undefined' ? currentOrderId : '') || localStorage.getItem(customerScopedKey('ubee_current_order_id')) || '').trim();
         if(cachedId && typeof window.startOrderListener === 'function') window.startOrderListener(cachedId);
         if(typeof currentOrderData !== 'undefined' && currentOrderData && typeof syncCustomerLiveTracking === 'function') syncCustomerLiveTracking(currentOrderData);
       }catch(e){ console.warn('UBee 客人端恢復同步失敗:',e); }
@@ -14839,17 +14876,18 @@ activateUBeeCustomerRuntime();
     return `${Math.floor(minutes/60)} 小時前`;
   }
 
-  function cacheKey(orderId){ return CACHE_PREFIX + safeText(orderId).toUpperCase(); }
+  function cacheKey(orderId){ return customerScopedKey(CACHE_PREFIX)+':'+safeText(orderId).toUpperCase(); }
 
   function saveTrackingCache(order){
     const id = safeText(order?.id || currentOrderId).toUpperCase();
-    if(!id || !order) return;
+    if(!userId||!id || !order) return;
     try{
       localStorage.setItem(cacheKey(id),JSON.stringify({savedAtMs:Date.now(),order}));
     }catch(error){ console.warn('UBee 客戶追蹤快取寫入失敗:',error); }
   }
 
   function readTrackingCache(orderId){
+    if(!userId)return null;
     try{
       const raw = localStorage.getItem(cacheKey(orderId));
       if(!raw) return null;
@@ -14929,6 +14967,8 @@ activateUBeeCustomerRuntime();
       singlePointTask:summary.singlePointTask === true,
       pickupAddress:summary.pickupAddress,
       dropoffAddress:summary.dropoffAddress,
+      deliveryStops:Array.isArray(summary.deliveryStops)?summary.deliveryStops:[],
+      multiDropoff:summary.multiDropoff===true,stopCount:summary.stopCount,currentDeliveryStopIndex:summary.currentDeliveryStopIndex,completedDeliveryStopCount:summary.completedDeliveryStopCount,finalDropoffAddress:summary.finalDropoffAddress,
       pickupLat:summary.pickupLat,
       pickupLng:summary.pickupLng,
       dropoffLat:summary.dropoffLat,
@@ -14974,10 +15014,9 @@ activateUBeeCustomerRuntime();
     if(!id || !navigator.onLine) return null;
     const seq = ++fallbackRequestSeq;
     try{
-      const response = await fetch(`/api/customer/orders/${encodeURIComponent(id)}/tracking?t=${Date.now()}`,{cache:'no-store',credentials:'include'});
-      const data = await response.json().catch(()=>({}));
-      if(seq !== fallbackRequestSeq) return null;
-      if(!response.ok || data.success === false || !data.tracking) throw new Error(data.error || '追蹤資料讀取失敗');
+      const data=await customerApiFetch(`/api/customer/orders/${encodeURIComponent(id)}/tracking?t=${Date.now()}`);
+      if(seq !== fallbackRequestSeq||id!==String(currentOrderId||'').toUpperCase()) return null;
+      if(data.success === false || !data.tracking) throw new Error(data.error || '追蹤資料讀取失敗');
       const apiOrder = trackingToOrder(data.tracking);
       apiOrder.updatedAtMs = Math.max(
         Number(apiOrder.updatedAtMs || 0),
@@ -15043,7 +15082,7 @@ activateUBeeCustomerRuntime();
     }
   });
 
-  const cachedId = safeText(currentOrderId || localStorage.getItem('ubee_current_order_id')).toUpperCase();
+  const cachedId = safeText(currentOrderId || localStorage.getItem(customerScopedKey('ubee_current_order_id'))).toUpperCase();
   if(cachedId){
     const cached = readTrackingCache(cachedId);
     if(cached?.order){
@@ -15936,7 +15975,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   <button type="button" data-v17-filter="done" aria-pressed="false">已完成</button>
   <button type="button" data-v17-filter="cancelled" aria-pressed="false">已取消</button>
 </div>
-<div class="flow-profile-list" id="flowProfileTasksList"><div class="flow-empty">正在讀取任務…</div></div><div id="ubeeV17OrderFilterEmpty" class="ubee-v17-filter-empty" hidden>此分類目前沒有訂單。</div>
+<div class="flow-profile-list" id="flowProfileTasksList"><div class="flow-empty">正在讀取任務…</div></div><button class="flow-text-link" id="customerOrdersMore" type="button" hidden>載入更多歷史訂單</button><div id="customerOrdersSyncStatus" role="status"></div><div id="ubeeV17OrderFilterEmpty" class="ubee-v17-filter-empty" hidden>此分類目前沒有訂單。</div>
 </section>
 </div>
 </section>
@@ -16057,7 +16096,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <!-- UBee Customer V1.7.0 RC3 | My Native redesign. Guest order, finance and dispatch contracts unchanged. -->
 <!-- UBee Customer V1.7.0 RC6 | 14-item Native My Center; guest-order checkout untouched. -->
 <!-- UBee Customer V1.7.0 RC6 | Eight-entry compact My Center with native collapsible sections. -->
-<section class="flow-page ubee-v17-page ubee-v17-native-page ubee-hf48-my" data-page="v17My" id="flowPageMyV17" aria-label="我的"><header class="ubee-v17-native-title"><strong>我的</strong></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll ubee-hf48-root"><h2 class="ubee-v17-native-group-title">常用功能</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="orders"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>我的訂單</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="notify"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>通知中心</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="addresses"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>常用地址</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">使用設定</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="locationsettings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>定位與服務地區</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="notifysettings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>通知設定</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="settings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>顯示與操作</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">服務與協助</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="guide"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>服務說明</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="pricing"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>費用說明</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="faq"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>常見問題</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="support"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>聯絡客服</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="feedback"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>意見回饋</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">關於</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="about"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>關於 UBee</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="legal"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>服務條款</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="privacydata"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>隱私政策</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="install"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>版本資訊</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p class="ubee-hf48-version">UBee Customer V1.7.0 RC6.3 HF4.8.4</p></div></section>
+<section class="flow-page ubee-v17-page ubee-v17-native-page ubee-hf48-my" data-page="v17My" id="flowPageMyV17" aria-label="我的"><header class="ubee-v17-native-title"><strong>我的</strong></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll ubee-hf48-root"><h2 class="ubee-v17-native-group-title">常用功能</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="orders"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>我的訂單</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="notify"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>通知中心</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="addresses"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>常用地址</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">訂單備援</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" id="guestRecoveryIssue"><span class="ubee-v17-native-item-content"><strong>產生訂單備援碼（選用）</strong></span></button><button type="button" class="ubee-v17-native-item" id="guestRecoveryOpen"><span class="ubee-v17-native-item-content"><strong>恢復既有訂單</strong></span></button></div><h2 class="ubee-v17-native-group-title">使用設定</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="locationsettings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>定位與服務地區</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="notifysettings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>通知設定</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="settings"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>顯示與操作</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">服務與協助</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="guide"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>服務說明</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="pricing"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>費用說明</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="faq"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>常見問題</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="support"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>聯絡客服</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="feedback"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>意見回饋</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><h2 class="ubee-v17-native-group-title">關於</h2><div class="ubee-v17-native-group ubee-v17-native-simple ubee-hf48-group"><button type="button" class="ubee-v17-native-item" data-v17-action="about"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>關於 UBee</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="legal"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>服務條款</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="privacydata"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>隱私政策</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="install"><span class="ubee-v17-native-icon" aria-hidden="true"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M9 12h6"/></svg></span><span class="ubee-v17-native-item-content"><strong>版本資訊</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p class="ubee-hf48-version">UBee Customer V1.7.0 RC6.3 HF4.8.4</p></div></section>
 <section class="flow-page ubee-v17-page ubee-v17-native-page ubee-v17-rc5-drill" data-page="v17HelpGuide" id="flowPageV17HelpGuideV17" aria-label="服務指南">
 <header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回上一頁"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>返回</span></button><strong>服務指南</strong><span aria-hidden="true"></span></header>
 <div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><h2 class="ubee-v17-native-group-title">了解服務</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><button type="button" class="ubee-v17-native-item ubee-v17-rc5-subitem" data-v17-action="city"><span class="ubee-v17-native-item-content"><strong>服務範圍與時間</strong></span><span class="ubee-v17-native-chevron"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></button><button type="button" class="ubee-v17-native-item ubee-v17-rc5-subitem" data-v17-action="guide"><span class="ubee-v17-native-item-content"><strong>服務說明</strong></span><span class="ubee-v17-native-chevron"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span></button></div></div></section>
@@ -16705,7 +16744,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
   function persistCustomerAddressSessionCache(){
     try{
-      sessionStorage.setItem(UBEE_CUSTOMER_ADDRESS_SESSION_CACHE_KEY,JSON.stringify({
+      sessionStorage.setItem(customerScopedKey(UBEE_CUSTOMER_ADDRESS_SESSION_CACHE_KEY),JSON.stringify({
         saved:Array.isArray(state.savedAddresses)?state.savedAddresses:[],
         recent:Array.isArray(state.recentAddresses)?state.recentAddresses:[],
         fetchedAt:Date.now()
@@ -16716,7 +16755,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   function hydrateCustomerAddressCache(){
     if(state.savedAddresses.length || state.recentAddresses.length)return true;
     try{
-      const parsed=JSON.parse(sessionStorage.getItem(UBEE_CUSTOMER_ADDRESS_SESSION_CACHE_KEY)||'null');
+      const parsed=JSON.parse(sessionStorage.getItem(customerScopedKey(UBEE_CUSTOMER_ADDRESS_SESSION_CACHE_KEY))||'null');
       if(parsed){
         state.savedAddresses=Array.isArray(parsed.saved)?parsed.saved:[];
         state.recentAddresses=Array.isArray(parsed.recent)?parsed.recent:[];
@@ -16724,7 +16763,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     }catch(_){}
     if(!state.savedAddresses.length){
       try{
-        const local=JSON.parse(localStorage.getItem('ubee_uu_local_addresses_v1')||'[]');
+        const local=JSON.parse(localStorage.getItem(customerScopedKey('ubee_uu_local_addresses_v1'))||'[]');
         state.savedAddresses=Array.isArray(local)?local:[];
       }catch(_){}
     }
@@ -16740,7 +16779,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const data=await customerApiFetch('/api/customer/addresses');
       state.savedAddresses=Array.isArray(data.addresses)?data.addresses:[];
       if(!state.savedAddresses.length){
-        try{const local=JSON.parse(localStorage.getItem('ubee_uu_local_addresses_v1')||'[]');state.savedAddresses=Array.isArray(local)?local:[]}catch(_){}
+        try{const local=JSON.parse(localStorage.getItem(customerScopedKey('ubee_uu_local_addresses_v1'))||'[]');state.savedAddresses=Array.isArray(local)?local:[]}catch(_){}
       }
       renderAddressList('flowSavedAddresses',state.savedAddresses,'saved','尚未儲存常用地址',4);
       renderProfileAddressList();
@@ -16764,7 +16803,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         saved=Array.isArray(ad.addresses)?ad.addresses:[];
         recent=Array.isArray(rd.addresses)?rd.addresses:[];
       }catch(error){console.warn('讀取常用地址失敗：',error)}
-      if(!saved.length){try{const local=JSON.parse(localStorage.getItem('ubee_uu_local_addresses_v1')||'[]');saved=Array.isArray(local)?local:[]}catch(_){}}
+      if(!saved.length){try{const local=JSON.parse(localStorage.getItem(customerScopedKey('ubee_uu_local_addresses_v1'))||'[]');saved=Array.isArray(local)?local:[]}catch(_){}}
       state.savedAddresses=saved;state.recentAddresses=recent;
       renderAddressList('flowSavedAddresses',saved,'saved','尚未儲存常用地址',4);
       renderAddressList('flowRecentAddresses',recent,'recent','尚無最近使用地址',4);
@@ -16907,11 +16946,14 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   async function persistAddress(item){
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return;
+    const owner=userId;
     try{
       await customerApiFetch('/api/customer/addresses',{method:'POST',body:JSON.stringify({address:item})});
       return;
     }catch(error){console.warn('跨裝置地址儲存失敗：',error)}
-    try{const list=JSON.parse(localStorage.getItem('ubee_uu_local_addresses_v1')||'[]');const arr=Array.isArray(list)?list:[];arr.unshift({...item,id:`local_${Date.now()}`});localStorage.setItem('ubee_uu_local_addresses_v1',JSON.stringify(arr.slice(0,20)))}catch(_){ }
+    if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING||owner!==userId)return;
+    try{const list=JSON.parse(localStorage.getItem(customerScopedKey('ubee_uu_local_addresses_v1'))||'[]');const arr=Array.isArray(list)?list:[];arr.unshift({...item,id:`local_${Date.now()}`});localStorage.setItem(customerScopedKey('ubee_uu_local_addresses_v1'),JSON.stringify(arr.slice(0,20)))}catch(_){ }
   }
 
   function collectTask(){
@@ -17563,6 +17605,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
   function profileOrderStageText(order){
     const status=profileOrderStatusKey(order);
+    if(order?.multiDropoff&&['picked_up','going_to_dropoff','heading_to_dropoff','arrived_dropoff'].includes(status)){const label=Number(order.currentDeliveryStopIndex||0)===1?'第二送達點':'第一送達點';return status==='arrived_dropoff'?'小U已抵達'+label:'小U正在配送至'+label;}
     const drive=isCustomerDriveOrder(order);
     if(!drive&&(String(order?.stackRole||'').toUpperCase()==='QUEUED'||order?.stackWaitingAhead===true)){
       return '小U正在完成前序任務';
@@ -17666,11 +17709,17 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
   function profileOrderTiming(order){
     const type=String(order?.orderTimingType||order?.timingType||'immediate').toLowerCase();
-    if(type==='scheduled')return String(order?.scheduledAtText||order?.scheduledDateTime||order?.scheduledAt||'指定時間預約');
-    if(type==='flexible')return String(order?.flexibleTimeText||order?.flexibleWindowText||'彈性時段預約');
+    const fmt=v=>Number.isFinite(Number(v))&&Number(v)>0?new Intl.DateTimeFormat('zh-TW',{timeZone:'Asia/Taipei',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(Number(v))):'';
+    if(type==='scheduled')return (fmt(order?.requestedScheduleAtMs)?(order.scheduleGoal==='complete_by'?'希望完成：':'希望取件：')+fmt(order.requestedScheduleAtMs):String(order?.scheduledAtText||order?.scheduledDateTime||'指定時間預約'));
+    if(type==='flexible')return fmt(order?.flexibleStartAtMs)&&fmt(order?.flexibleEndAtMs)?fmt(order.flexibleStartAtMs)+' ～ '+fmt(order.flexibleEndAtMs):String(order?.flexibleTimeText||order?.flexibleWindowText||'彈性時段預約');
     return '立即任務';
   }
 
+  function profileOrderStops(order){
+    const stops=Array.isArray(order?.deliveryStops)?order.deliveryStops.filter(s=>s?.dropoffAddress):[];
+    if(stops.length<2)return [['送達地點',profileOrderAddress(order,'dropoff')]];
+    return stops.map((s,i)=>[`${i===0?'第一':i===1?'第二':`第 ${i+1}`}送達點`,String(s.dropoffAddress)+'｜'+(s.status==='completed'?'已送達':profileOrderIsCancelled(order)?'已停止':i===Number(order.currentDeliveryStopIndex||0)?'目前站點':'待配送')]);
+  }
   function profileOrderPayment(order){
     const value=String(order?.paymentMethod||order?.payMethod||'').toLowerCase();
     if(value==='cash')return '現金';
@@ -17849,6 +17898,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const category=String(order?.serviceCategory||order?.category||'').trim()||'—';
     const pickupContact=profileOrderContact(order,'pickup');
     const dropoffContact=profileOrderContact(order,'dropoff');
+    const contacts=Array.isArray(order.deliveryStops)&&order.deliveryStops.length>1?order.deliveryStops.map((s,i)=>[i===0?'第一站聯絡':'第二站聯絡',[s.customerName,s.customerPhone].filter(Boolean).join('・')||'—']):[['送達聯絡',dropoffContact||'—']];
     const detailEta=getCustomerFinalDeliveryEtaPresentation(order);
     const groups=[
       ['基本資料',[['訂單編號',String(order?.orderNo||order?.id||'—')],['建立時間',orderTimeText(order)||'—'],['任務狀態',orderStatusText(order.status)],['任務時間',profileOrderTiming(order)]]],
@@ -17858,8 +17908,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
             ['剩餘時間',detailEta.remainingText||'取得最新路況後自動更新']
           ]]]
         : []),
-      ['路線',[['取件地點',profileOrderAddress(order,'pickup')],['送達地點',profileOrderAddress(order,'dropoff')]]],
-      ['聯絡資訊',[['取件聯絡',pickupContact||'—'],['送達聯絡',dropoffContact||'—']]],
+      ['路線',[['取件地點',profileOrderAddress(order,'pickup')],...profileOrderStops(order)]],
+      ['聯絡資訊',[['取件聯絡',pickupContact||'—'],...contacts]],
       ['任務內容',[['任務項目',profileOrderTitle(order)],['品項分類',category],['需求內容',note]]],
       ['付款與費用',[['付款方式',profileOrderPayment(order)],[amountInfo.label,amountInfo.amount===null?'金額確認中':`NT$${amountInfo.amount.toLocaleString('zh-TW')}`]]]
     ];
@@ -17903,13 +17953,14 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
   function paintTaskList(orders){
     const list=$('flowProfileTasksList');if(!list)return false;
-    const recent=Array.isArray(orders)?orders.slice(0,100):[];
+    const recent=Array.isArray(orders)?orders:[];
+    const more=$('customerOrdersMore');if(more)more.hidden=!customerOrdersNextCursor;
     state.profileOrders=recent;
     list.classList.toggle('ubee-native-order-list',recent.length>0);
     const nextMarkup=recent.length?recent.map((order,index)=>{
       const amountInfo=orderAmountInfo(order);
       const amountText=amountInfo.amount===null?'金額確認中':`NT$${amountInfo.amount.toLocaleString('zh-TW')}`;
-      const route=`${profileOrderAddress(order,'pickup')} → ${profileOrderAddress(order,'dropoff')}`;
+      const route=[profileOrderAddress(order,'pickup'),...profileOrderStops(order).map(row=>row[1])].join(' → ');
       const orderId=getCustomerOrderIdV1(order);
       const canCancel=isCustomerOrderCancellableV1(order)&&Boolean(orderId);
       const completed=profileOrderIsCompleted(order);
@@ -17951,7 +18002,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   function hydrateTaskListFromCache(){
     const cached=typeof getCachedCustomerOrders==='function'?getCachedCustomerOrders(Infinity):null;
     if(cached){paintTaskList(cached.orders||[]);return true;}
-    if(Array.isArray(state.profileOrders) && state.profileOrders.length){paintTaskList(state.profileOrders);return true;}
+    if(userId&&Array.isArray(state.profileOrders) && state.profileOrders.length){paintTaskList(state.profileOrders);return true;}
     return false;
   }
 
@@ -17971,7 +18022,9 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         if(typeof loadCustomerOrders!=='function')throw new Error('任務資料尚未載入');
         const orders=await loadCustomerOrders({force,maxAgeMs:force?0:UBEE_CUSTOMER_ORDER_LIST_CACHE_MS,limit:100});
         paintTaskList(orders);
+        $('customerOrdersSyncStatus').textContent='';
       }catch(error){
+        $('customerOrdersSyncStatus').textContent=hadCached?'目前無法同步，顯示上次資料。':'';
         console.warn('UBee 任務清單讀取失敗：',error);
         if(!hadCached){
           list.classList.remove('ubee-native-order-list');
@@ -18015,11 +18068,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const displayName=String(currentCustomer?.name || '').trim();
     if(!currentCustomer?.customerId){
       $('flowProfileName').textContent='歡迎使用 UBee';
-      $('flowProfileSubtext').textContent='直接下單・登入與帳戶保護皆為選用';
+      $('flowProfileSubtext').textContent='免登入下單・本裝置安全訂單憑證';
       return true;
     }
     $('flowProfileName').textContent=displayName||'UBee 客戶';
-    $('flowProfileSubtext').textContent='帳號資料與個人設定';
+    $('flowProfileSubtext').textContent='訂單憑證與使用設定';
 
     // 先把既有快取畫出來，進入「我的」不等待網路。
     hydrateCustomerAddressCache();
@@ -18127,6 +18180,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowAddressSearch').addEventListener('input',event=>{clearTimeout(state.searchTimer);state.searchTimer=setTimeout(()=>searchAddress(event.target.value),350)});$('flowAddressSearch').addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();clearTimeout(state.searchTimer);searchAddress(event.currentTarget.value)}});$('flowSearchClear').addEventListener('click',()=>{$('flowAddressSearch').value='';state.searchItems=[];status('flowSearchStatus','');$('flowSearchResultsSection').hidden=true;$('flowQuickAddresses').hidden=false;$('flowSearchResults').innerHTML='';setQuickAddressTab(state.quickAddressTab)});$('flowUseCurrentLocation').addEventListener('click',useCurrentLocation);root.querySelectorAll('[data-address-tab]').forEach(btn=>btn.addEventListener('click',()=>setQuickAddressTab(btn.dataset.addressTab)));
     $('flowSearchResults').addEventListener('click',event=>{const btn=event.target.closest('[data-prediction]');if(btn)choosePrediction(btn.dataset.prediction)});['flowSavedAddresses','flowRecentAddresses'].forEach(id=>$(id).addEventListener('click',event=>{const btn=event.target.closest('[data-address-list]');if(!btn)return;const list=btn.dataset.addressList==='saved'?state.savedAddresses:state.recentAddresses;openDetail(list[Number(btn.dataset.index)]||{})}));
     $('flowUseProfileName').addEventListener('click',()=>{$('flowDetailName').value=String(currentCustomer?.name || '')});$('flowUseOtherPhone').addEventListener('click',()=>{const other=state.addressTarget==='pickup'?state.dropoff:state.addressTarget==='dropoff2'?(state.dropoff||state.pickup):state.pickup;if(other?.phone)$('flowDetailPhone').value=other.phone});$('flowSaveDetail').addEventListener('click',saveDetail);
+    $('customerOrdersMore')?.addEventListener('click',async event=>{
+      const btn=event.currentTarget;if(!customerOrdersNextCursor||btn.disabled)return;btn.disabled=true;
+      try{const page=await customerApiFetch('/api/customer/orders?limit=100&cursor='+encodeURIComponent(customerOrdersNextCursor));customerOrdersExtraPages.push(...(page.orders||[]));customerOrdersNextCursor=page.nextCursor;const merged=new Map([...customerOrdersExtraPages,...state.profileOrders].map(o=>[o.id,o]));paintTaskList(saveCustomerOrderListCache([...merged.values()].sort((a,b)=>(b.createdAtMs||0)-(a.createdAtMs||0))));}
+      catch(error){$('customerOrdersSyncStatus').textContent=error.message||'載入更多訂單失敗。';}finally{btn.disabled=false;}
+    });
     $('flowProfileTasksList').addEventListener('click',async event=>{
       const ratingStar=event.target.closest('[data-list-rating-order]');
       if(ratingStar){
@@ -18186,11 +18244,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         reportButton.disabled=true;
         try{
           const id=String(reportButton.dataset.ubeeCancelPaymentReport||'').trim();
-          const resp=await fetch(`/api/customer/orders/${encodeURIComponent(id)}/cancellation-payment-report`,{
-            method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:'{}'
-          });
-          const body=await resp.json().catch(()=>({}));
-          if(!resp.ok||body.success!==true)throw new Error(body.message||'回報失敗');
+          let body;try{body=await customerApiFetch(`/api/customer/orders/${encodeURIComponent(id)}/cancellation-payment-report`,{method:'POST',body:'{}'});}catch(error){const detail=await customerApiFetch('/api/orders/'+encodeURIComponent(id)).catch(()=>null);const s=detail?.summary;if(s&&(Number(s.cancellationPaymentReportedAtMs||0)>0||['reported','paid_confirmed'].includes(s.cancellationPaymentStatus)))body={success:true,message:'已找回付款回報紀錄，請依平台核對狀態為準。'};else throw error;}
+          if(body.success!==true)throw new Error(body.message||'回報失敗');
           await showUBeeCustomerNativeAlert(body.message,'已回報付款');
           await renderTaskList();
           const current=state.profileOrders.find(order=>getCustomerOrderIdV1(order)===id);
@@ -18478,7 +18533,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   (() => {
     'use strict';
 
-    const CUSTOMER_SW_URL = '/ubee-customer-sw.js?v=20261125-customer-v1-7-0-rc6-3-hf4-8-5-lifecycle-rc1-stage3-ui-hf1';
+    const CUSTOMER_SW_URL = '/ubee-customer-sw.js?v='+encodeURIComponent(UBEE_CUSTOMER_RELEASE);
     const CUSTOMER_SW_SCOPE = '/order.html';
 
     if (!('serviceWorker' in navigator)) {
@@ -18613,7 +18668,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   const safe = value => String(value ?? '').trim();
   const statusOf = order => safe(getCustomerCanonicalStatus(order || currentOrderData || {},'')).toLowerCase();
   const hasActiveOrder = () => {
-    const id = safe((typeof currentOrderId !== 'undefined' ? currentOrderId : '') || localStorage.getItem('ubee_current_order_id'));
+    const id = safe((typeof currentOrderId !== 'undefined' ? currentOrderId : '') || localStorage.getItem(customerScopedKey('ubee_current_order_id')));
     const status = statusOf(typeof currentOrderData !== 'undefined' ? currentOrderData : null);
     return !!id && !TERMINAL.has(status);
   };
@@ -18888,8 +18943,21 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     window.UBeePrimaryNavigation?.activate('orders');
   }
 
+  function renderMultiStopProgress(order){
+    const step=byId('step5');if(!step)return;
+    let el=byId('ubeeHF49DeliveryStops');
+    const stops=Array.isArray(order?.deliveryStops)?order.deliveryStops:[];
+    if(stops.length<2){if(el)el.hidden=true;return;}
+    if(!el){el=document.createElement('section');el.id='ubeeHF49DeliveryStops';el.className='ubee-native-group';el.style.cssText='padding:14px;background:#fff;border:1px solid #eee;border-radius:15px;margin:12px 0';const anchor=byId('ubeeCustomerRiderCard')||byId('customerTrackingHealthCard');if(anchor)anchor.insertAdjacentElement('afterend',el);else step.appendChild(el);}
+    el.hidden=false;
+    const index=Number(order.currentDeliveryStopIndex||0),terminal=TERMINAL.has(statusOf(order));
+    const eta=typeof getCustomerFinalDeliveryEtaPresentation==='function'?getCustomerFinalDeliveryEtaPresentation(order):null;
+    const html='<strong>多點配送進度</strong>'+stops.slice(0,2).map((s,i)=>'<div style="margin-top:10px;line-height:1.55"><b>'+ (i===0?'第一':'第二')+'送達點・'+escapeHtml(s.status==='completed'?'已送達':terminal?'已結束':index===i?'目前站點':'待配送')+'</b><div>'+escapeHtml(s.dropoffAddress||'—')+'</div></div>').join('')+(!terminal&&eta?.windowText?'<div style="margin-top:10px;color:#666">最終送達：'+escapeHtml(eta.windowText)+'</div>':'');
+    if(el.innerHTML!==html)el.innerHTML=html;
+  }
   function renderAppTracking(order){
     ensureTrackingCards();
+    renderMultiStopProgress(order||currentOrderData);
     renderRider(order || (typeof currentOrderData !== 'undefined' ? currentOrderData : null));
     renderProgress(order || (typeof currentOrderData !== 'undefined' ? currentOrderData : null));
     renderActivePhotoTimeline(order || (typeof currentOrderData !== 'undefined' ? currentOrderData : null));
@@ -18921,7 +18989,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
   async function customerScopedRegistration(){
     let registration=window.__ubeeCustomerServiceWorkerRegistration||await navigator.serviceWorker.getRegistration('/order.html');
-    if(!registration||new URL(registration.scope).pathname!=='/order.html'){registration=await navigator.serviceWorker.register('/ubee-customer-sw.js?v=20261125-customer-v1-7-0-rc6-3-hf4-8-5-lifecycle-rc1-stage3-ui-hf1',{scope:'/order.html',updateViaCache:'none'});window.__ubeeCustomerServiceWorkerRegistration=registration;}
+    if(!registration||new URL(registration.scope).pathname!=='/order.html'){registration=await navigator.serviceWorker.register('/ubee-customer-sw.js?v='+encodeURIComponent(UBEE_CUSTOMER_RELEASE),{scope:'/order.html',updateViaCache:'none'});window.__ubeeCustomerServiceWorkerRegistration=registration;}
     for(let i=0;i<80&&!registration.active;i++)await new Promise(resolve=>setTimeout(resolve,100));
     if(new URL(registration.scope).pathname!=='/order.html'||!registration.active||new URL(registration.active.scriptURL).pathname!=='/ubee-customer-sw.js')throw new Error('用戶端通知服務尚未準備完成，請重新開啟 App。');
     return registration;
@@ -19020,7 +19088,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const params = new URLSearchParams(location.search);
     const orderId = safe(params.get(PUSH_ORDER_PARAM) || params.get(LEGACY_TRACKING_PARAM)).toUpperCase();
     if(!orderId) return false;
-    localStorage.setItem('ubee_current_order_id',orderId);
+    localStorage.setItem(customerScopedKey('ubee_current_order_id'),orderId);
     try{
       if(typeof currentOrderId !== 'undefined') currentOrderId = orderId;
       const order = await window.ubeeFetchCustomerTrackingSummary?.(orderId,{silent:true});
@@ -19772,22 +19840,7 @@ html,body{
     return null;
   }
 
-  async function api(path='',options={}){
-    const response = await fetch(`${API}${path}`,{
-      credentials:'include',
-      cache:'no-store',
-      headers:{'Content-Type':'application/json',...(options.headers||{})},
-      ...options
-    });
-    const data = await response.json().catch(()=>({}));
-    if(response.status === 401){
-      const error = new Error(data.message || '請先登入 UBee 會員帳號。');
-      error.code = 'LOGIN_REQUIRED';
-      throw error;
-    }
-    if(!response.ok || data.success === false) throw new Error(data.message || `HTTP ${response.status}`);
-    return data;
-  }
+  async function api(path='',options={}){return customerApiFetch(`${API}${path}`,options);}
 
   function setUnreadCount(value){
     unreadCount = Math.max(0,Number(value||0));
@@ -19874,7 +19927,7 @@ html,body{
         setUnreadCount(data.unreadCount || 0);
         return data;
       }catch(error){
-        if(error.code === 'LOGIN_REQUIRED') setUnreadCount(0);
+        if(error.status===401) setUnreadCount(0);
         return {unreadCount};
       }
     })();
@@ -19961,7 +20014,7 @@ html,body{
     const id = String(orderId || '').trim().toUpperCase();
     if(!id) return false;
     try{
-      localStorage.setItem('ubee_current_order_id',id);
+      localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);
       if(typeof currentOrderId !== 'undefined') currentOrderId = id;
     }catch(_){ }
     try{
@@ -22819,5 +22872,13 @@ body.ubee-v17-large-my-text #productionOrderFlow .ubee-v17-native-page .ubee-v17
 #productionOrderFlow .ubee-v17-native-page button[data-v17-accordion]:focus-visible{outline:2px solid #d4a500!important;outline-offset:2px}
 #productionOrderFlow .ubee-v17-native-page .ubee-v17-rc5-version{text-align:center;font-size:12px!important;color:#92969c!important;margin:19px 5px 28px!important}
 </style>
+<dialog id="guestRecoveryDialog" style="width:min(92vw,450px);border:1px solid #ddd;border-radius:18px;padding:20px;color:#111;background:#fff"><h2 id="guestRecoveryTitle">訂單備援</h2><p id="guestRecoveryHelp"></p><textarea id="guestRecoveryValue" rows="4" spellcheck="false" autocomplete="off" style="border:1px solid #ddd;padding:10px;width:100%;font-family:monospace;overflow-wrap:anywhere"></textarea><p id="guestRecoveryStatus" role="status"></p><button type="button" id="guestRecoverySubmit" class="btn btn-primary">確認</button><button type="button" id="guestRecoveryClose" class="btn btn-secondary">關閉</button></dialog>
+<script id="ubee-hf49-recovery-ui">
+(()=>{const $=id=>document.getElementById(id),dialog=$('guestRecoveryDialog'),value=$('guestRecoveryValue'),status=$('guestRecoveryStatus'),submit=$('guestRecoverySubmit'),close=$('guestRecoveryClose');let mode='';
+function open(next){mode=next;value.value='';status.textContent='';value.hidden=next==='issue';value.readOnly=next==='issue';submit.hidden=false;submit.textContent=next==='issue'?'產生備援碼':'恢復訂單';$('guestRecoveryTitle').textContent=next==='issue'?'產生訂單備援碼':'恢復既有訂單';$('guestRecoveryHelp').textContent=next==='issue'?'選用功能。請自行安全保存備援碼；重新產生會使舊碼失效。任何持有者都可存取你的訂單。':'請輸入先前保存的備援碼。恢復後舊裝置憑證失效，備援碼只能使用一次。若目前裝置已有其他訂單，請先保存其備援碼。';if(typeof dialog.showModal==='function')dialog.showModal();else dialog.setAttribute('open','');}
+$('guestRecoveryIssue')?.addEventListener('click',()=>{if(!userId){showUBeeCustomerNativeAlert('請先建立一筆訂單憑證，再產生備援碼。');return;}open('issue')});$('guestRecoveryOpen')?.addEventListener('click',()=>open('recover'));
+close.addEventListener('click',()=>{if(submit.disabled)return;value.value='';if(typeof dialog.close==='function')dialog.close();else dialog.removeAttribute('open')});
+submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disabled=true;close.disabled=true;status.textContent='正在處理…';try{if(mode==='issue'){const result=await customerApiFetch('/api/customer-guest/recovery-key',{method:'POST',body:'{}'});value.hidden=false;value.value=result.recoveryKey;value.select();submit.hidden=true;status.textContent='請複製並安全保存。此碼不會顯示第二次。';}else{const recoveryKey=value.value.trim().toLowerCase();if(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(recoveryKey))throw new Error('請輸入完整的訂單備援碼。');const keyDigest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(recoveryKey))),b=>b.toString(16).padStart(2,'0')).join('');const storageKey='ubee_guest_recovery_attempt:'+keyDigest;let recoveryAttempt=sessionStorage.getItem(storageKey);if(!recoveryAttempt){recoveryAttempt=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');sessionStorage.setItem(storageKey,recoveryAttempt);}const {response,data}=await customerFetchJson('/api/customer-guest/recover',{method:'POST',body:JSON.stringify({recoveryKey,recoveryAttempt})});if(!response.ok||!data.success)throw new Error(data.message||'恢復失敗。');const check=await customerFetchJson('/api/customer-guest/me');if(!check.response.ok||check.data.customer?.customerId!==data.customer?.customerId)throw new Error('尚未確認本裝置已保存憑證，請使用同一備援碼重試。');sessionStorage.removeItem(storageKey);value.value='';reloadForCustomerContextChange('tasks');}}catch(error){status.textContent=error.message||'暫時無法處理。';}finally{submit.disabled=false;close.disabled=false;}});dialog.addEventListener('cancel',e=>{if(submit.disabled)e.preventDefault();else value.value='';});})();
+</script>
 </body>
 </html>
