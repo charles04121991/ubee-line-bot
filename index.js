@@ -1,3 +1,6 @@
+// UBee Customer V1.7.0 RC6.3 HF4.9 — Customer Integrated Stability RC1 (TEST CANDIDATE)
+// Customer-only changes; do not deploy before integrated validation.
+const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-integrated-stability-rc1-test';
 // UBee Order Lifecycle RC1 Stage 3 — TEST ONLY; operational handover, no new finance authority.
 // UBee Order Lifecycle Reliability RC1 — Stage 1 TEST CANDIDATE; no deployment.
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
@@ -5663,7 +5666,6 @@ async function loadCustomerAuth(req) {
   const nowMs = Date.now();
 
   if (session.revoked === true || Number(session.expiresAtMs || 0) <= nowMs) {
-    sessionRef.delete().catch(() => {});
     return null;
   }
 
@@ -5684,15 +5686,23 @@ async function loadCustomerAuth(req) {
     return null;
   }
 
+  let sessionRenewed = false;
   if (nowMs - Number(session.lastSeenAtMs || 0) >= CUSTOMER_AUTH.sessionTouchIntervalMs) {
-    sessionRef.set({
-      lastSeenAtMs: nowMs,
-      expiresAtMs: nowMs + CUSTOMER_AUTH.sessionTtlMs,
-    }, { merge: true }).catch(() => {});
+    sessionRenewed = await db.runTransaction(async tx => {
+      const [fresh, owner] = await Promise.all([tx.get(sessionRef), tx.get(accountDoc.ref)]);
+      const s = fresh.data() || {}, a = owner.data() || {};
+      const now = Date.now();
+      if (!fresh.exists || !owner.exists || s.revoked === true || Number(s.expiresAtMs || 0) <= now || s.customerId !== customerId || String(a.status || 'active') !== 'active' || Number(a.passwordVersion || 1) !== Number(s.passwordVersion || 1)) return null;
+      if (now - Number(s.lastSeenAtMs || 0) < CUSTOMER_AUTH.sessionTouchIntervalMs) return true;
+      tx.update(sessionRef, {lastSeenAtMs:now,expiresAtMs:now+CUSTOMER_AUTH.sessionTtlMs});
+      return true;
+    });
+    if (!sessionRenewed) return null;
   }
 
   return {
     rawToken,
+    sessionRenewed,
     sessionHash,
     sessionRef,
     session,
@@ -5704,6 +5714,7 @@ async function loadCustomerAuth(req) {
 async function customerAuthOptional(req, res, next) {
   try {
     req.customerAuth = await loadCustomerAuth(req);
+    if(req.customerAuth?.sessionRenewed)setCustomerSessionCookie(req,res,req.customerAuth.rawToken);
     return next();
   } catch (error) {
     console.error('❌ 客戶 Session 讀取失敗：', error);
@@ -5716,7 +5727,7 @@ async function requireCustomerAuth(req, res, next) {
   try {
     const auth = await loadCustomerAuth(req);
     if (!auth) {
-      clearCustomerSessionCookie(req, res);
+      // Invalid server token grants no access; do not let a stale 401 erase another tab's newly rotated cookie.
       return res.status(401).json({
         success: false,
         authenticated: false,
@@ -5725,13 +5736,17 @@ async function requireCustomerAuth(req, res, next) {
       });
     }
     req.customerAuth = auth;
+    res.setHeader('Cache-Control','no-store');
+    res.setHeader('X-UBee-Customer-Id',auth.customerId);
+    res.setHeader('X-UBee-Customer-Release',UBEE_CUSTOMER_RELEASE);
+    if(auth.sessionRenewed)setCustomerSessionCookie(req,res,auth.rawToken);
     return next();
   } catch (error) {
     console.error('❌ 客戶身分驗證失敗：', error);
-    return res.status(500).json({
+    return res.status(503).json({
       success: false,
-      code: 'CUSTOMER_AUTH_ERROR',
-      message: '會員身分驗證失敗，請稍後再試。',
+      code: 'CUSTOMER_AUTH_UNAVAILABLE',
+      message: '訂單憑證暫時無法驗證，請稍後再試。',
     });
   }
 }
@@ -5743,7 +5758,7 @@ async function requireCustomerAuth(req, res, next) {
 // =====================================================
 async function requireCustomerIdentity(req, res, next) {
   try {
-    if (!CUSTOMER_IDENTITY.enforce) {
+    if (req.customerAuth?.account?.authMode === 'guest_order' || !CUSTOMER_IDENTITY.enforce) {
       return next();
     }
 
@@ -5820,8 +5835,9 @@ app.post('/api/customer-guest/session', async (req, res) => {
     if (name.length<2) return res.status(400).json({success:false,code:'GUEST_NAME_INVALID',message:'請填寫至少兩字的下單人姓名。'});
     if (!isValidCustomerPhone(contactPhone)) return res.status(400).json({success:false,code:'GUEST_PHONE_INVALID',message:'請填寫 09 開頭十碼聯絡電話。'});
     // Do not turn a legacy member cookie into a guest account or link by phone.
-    const prior=await loadCustomerAuth(req).catch(()=>null);
+    const prior=await loadCustomerAuth(req);
     if (prior?.account?.authMode==='guest_order') {
+      if(prior.sessionRenewed)setCustomerSessionCookie(req,res,prior.rawToken);
       await db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(prior.customerId).set({
         name,guestContactPhone:contactPhone,updatedAtMs:Date.now(),
         updatedAt:admin.firestore.FieldValue.serverTimestamp()
@@ -5853,11 +5869,64 @@ app.post('/api/customer-guest/session', async (req, res) => {
     return res.status(201).json({success:true,created:true,customer:{customerId,name,phone:contactPhone,authMode:'guest_order'}});
   }catch(error){console.error('客戶訪客訂單憑證建立失敗',error);return res.status(503).json({success:false,code:'GUEST_SESSION_UNAVAILABLE',message:'目前無法取得安全下單憑證，請稍後再試。'});}
 });
-app.get('/api/customer-guest/me',customerAuthOptional,(req,res)=>{
+app.get('/api/customer-guest/me',requireCustomerAuth,(req,res)=>{
   res.setHeader('Cache-Control','no-store');
   const a=req.customerAuth;
   if(!a||a.account?.authMode!=='guest_order')return res.status(401).json({success:false,code:'GUEST_SESSION_REQUIRED',message:'本裝置尚未建立訪客訂單憑證。'});
   return res.json({success:true,customer:{customerId:a.customerId,name:a.account.name||'',phone:a.account.guestContactPhone||'',authMode:'guest_order'}});
+});
+
+// HF4.9: optional guest order recovery; no membership or phone authentication.
+app.post('/api/customer-guest/recovery-key',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const auth=req.customerAuth;
+    if(auth.account.authMode!=='guest_order')return res.status(403).json({success:false,message:'僅訪客訂單憑證適用。'});
+    const secret=crypto.randomBytes(32).toString('hex');
+    const key=auth.customerId.slice(9)+'.'+secret;
+    const ref=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(auth.customerId);
+    await db.runTransaction(async tx=>{
+      const [owner,session]=await Promise.all([tx.get(ref),tx.get(auth.sessionRef)]);
+      const a=owner.data()||{},s=session.data()||{};
+      if(!owner.exists||!session.exists||s.revoked===true||Number(s.expiresAtMs||0)<=Date.now()||a.authMode!=='guest_order'||String(a.status||'active')!=='active'||Number(a.passwordVersion||1)!==Number(s.passwordVersion||1))throw customerAuthError('訂單憑證已失效。',401,'GUEST_SESSION_REQUIRED');
+      tx.update(ref,{guestRecoveryHash:customerAuthHash(key),guestRecoveryIssuedAtMs:Date.now(),guestRecoveryReplayHash:null,guestRecoveryReplayUntilMs:0});
+    });
+    return res.json({success:true,recoveryKey:key});
+  }catch(error){return res.status(error.statusCode||503).json({success:false,message:'目前無法建立訂單備援碼，請稍後再試。'});}
+});
+app.post('/api/customer-guest/recover',async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  const key=String(req.body?.recoveryKey||'').trim().toLowerCase();
+  const attempt=String(req.body?.recoveryAttempt||'').trim();
+  const invalid=()=>res.status(401).json({success:false,code:'GUEST_RECOVERY_INVALID',message:'備援碼無效或已使用。'});
+  if(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(key)||!/^([a-f0-9]{64})$/.test(attempt))return invalid();
+  try{
+    const customerId='customer_'+key.split('.')[0];
+    const ref=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId);
+    const replayHash=customerAuthHash(JSON.stringify(['guest-recovery-replay-v1',key,attempt]));
+    const rawToken=crypto.createHash('sha256').update(JSON.stringify(['guest-recovery-session-v1',key,attempt])).digest('base64url');
+    const sessionRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.sessions).doc(customerAuthHash(rawToken));
+    const now=Date.now();
+    const result=await db.runTransaction(async tx=>{
+      const doc=await tx.get(ref),a=doc.data()||{};
+      const equalHash=(a,b)=>/^[a-f0-9]{64}$/.test(String(a||''))&&crypto.timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'));
+      if(!doc.exists||a.authMode!=='guest_order'||String(a.status||'active')!=='active')return null;
+      const publicCustomer={customerId,name:a.name||'',phone:a.guestContactPhone||'',authMode:'guest_order'};
+      if(!equalHash(a.guestRecoveryHash,customerAuthHash(key))){
+        if(!equalHash(a.guestRecoveryReplayHash,replayHash)||Number(a.guestRecoveryReplayUntilMs||0)<=Date.now())return null;
+        const previous=await tx.get(sessionRef),s=previous.data()||{};
+        if(!previous.exists||s.revoked===true||s.customerId!==customerId||Number(s.expiresAtMs||0)<=Date.now()||Number(s.passwordVersion||1)!==Number(a.passwordVersion||1))return null;
+        return publicCustomer;
+      }
+      const version=Number(a.passwordVersion||1)+1;
+      tx.update(ref,{guestRecoveryHash:null,guestRecoveryUsedAtMs:now,passwordVersion:version,guestRecoveryReplayHash:replayHash,guestRecoveryReplayUntilMs:now+10*60*1000});
+      tx.create(sessionRef,{customerId,passwordVersion:version,createdAtMs:now,lastSeenAtMs:now,expiresAtMs:now+CUSTOMER_AUTH.sessionTtlMs,revoked:false,...customerAuthClientFingerprint(req),createdAt:admin.firestore.FieldValue.serverTimestamp()});
+      return {customerId,name:a.name||'',phone:a.guestContactPhone||'',authMode:'guest_order'};
+    });
+    if(!result)return invalid();
+    setCustomerSessionCookie(req,res,rawToken);
+    return res.json({success:true,customer:result});
+  }catch(error){return res.status(503).json({success:false,code:'GUEST_RECOVERY_UNAVAILABLE',message:'目前無法恢復訂單憑證，請稍後再試。'});}
 });
 
 // RC6: Legacy member onboarding is closed. Never silently convert it to a guest account.
@@ -5871,6 +5940,7 @@ for (const legacyMemberCreationPath of ['/api/customer-auth/order-session','/api
 
 // 密碼新增與變更由後端認證 Session，密碼更新後輪替 Session，其他裝置失效。
 app.post('/api/customer-auth/password/update', requireCustomerAuth, async (req, res) => {
+  if(req.customerAuth?.account?.authMode==='guest_order')return res.status(410).json({success:false,code:'CUSTOMER_MEMBER_ONBOARDING_RETIRED',message:'訪客不使用會員帳號功能。'});
   res.setHeader('Cache-Control', 'no-store');
   try {
     const auth = req.customerAuth;
@@ -6002,6 +6072,7 @@ app.post('/api/customer-auth/login', async (req, res) => {
 // 無簡訊會員復原：已登入的裝置產生一次性 LINE 綁定指令（10 分鐘）。
 // 只有真正從 LINE Bot 收到正確指令才會建立 trusted LINE 復原關係。
 app.post('/api/customer-auth/recovery-line/start', requireCustomerAuth, async (req, res) => {
+  if(req.customerAuth?.account?.authMode==='guest_order')return res.status(410).json({success:false,code:'CUSTOMER_MEMBER_ONBOARDING_RETIRED',message:'訪客不使用會員帳號功能。'});
   res.setHeader('Cache-Control', 'no-store');
   try {
     const customerId = req.customerAuth.customerId;
@@ -6195,6 +6266,7 @@ app.get('/api/customer-auth/me', customerAuthOptional, (req, res) => {
 // UBee Customer Identity API V1
 // =====================================================
 app.get('/api/customer-identity/status', requireCustomerAuth, (req, res) => {
+  if(req.customerAuth?.account?.authMode==='guest_order')return res.status(410).json({success:false,code:'CUSTOMER_MEMBER_ONBOARDING_RETIRED',message:'訪客不使用會員實名功能。'});
   res.setHeader('Cache-Control', 'no-store');
   const identityVerification = normalizeCustomerIdentityVerification(
     req.customerAuth.account?.identityVerification
@@ -6297,6 +6369,7 @@ for (const legacyWalletPath of ['/api/customer/u-coins','/api/customer/u-coins/c
 }
 
 app.post('/api/customer-identity/start', requireCustomerAuth, async (req, res) => {
+  if(req.customerAuth?.account?.authMode==='guest_order')return res.status(410).json({success:false,code:'CUSTOMER_MEMBER_ONBOARDING_RETIRED',message:'訪客不使用會員帳號功能。'});
   res.setHeader('Cache-Control', 'no-store');
 
   try {
@@ -30968,6 +31041,7 @@ function lifecycleConflict(code,message){const err=new Error(message);err.code=c
 async function lifecycleReadOperation(ref,customerId,hash){
   const snap=await ref.get();if(!snap.exists)return null;
   const op=snap.data()||{};
+  if(op.customerId===customerId&&op.operationStatus==='abandoned')throw lifecycleConflict('ORDER_OPERATION_ABANDONED','原送單操作已安全撤銷。');
   if(op.customerId!==customerId||(hash&&op.requestFingerprint!==hash))throw lifecycleConflict('ORDER_OPERATION_CONFLICT','此送單識別碼已用於其他內容，請先查看原訂單。');
   const doc=await db.collection('orders').doc(op.orderId).get();
   if(!doc.exists||!isSameCustomerUserId(doc.data(),customerId))throw lifecycleConflict('ORDER_OPERATION_INCONSISTENT','訂單紀錄待平台確認，請勿重複下單。');
@@ -30994,6 +31068,7 @@ async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null) {
       const prior=await transaction.get(operation.ref);
       if(prior.exists){
         const op=prior.data()||{};
+        if(op.customerId===operation.customerId&&op.operationStatus==='abandoned')throw lifecycleConflict('ORDER_OPERATION_ABANDONED','原送單操作已安全撤銷。');
         if(op.customerId!==operation.customerId||op.requestFingerprint!==operation.hash)throw lifecycleConflict('ORDER_OPERATION_CONFLICT','此送單識別碼已用於其他內容。');
         const original=await transaction.get(db.collection('orders').doc(op.orderId));
         if(!original.exists||!isSameCustomerUserId(original.data(),operation.customerId))throw lifecycleConflict('ORDER_OPERATION_INCONSISTENT','訂單紀錄待平台確認。');
@@ -31996,7 +32071,7 @@ function validateOrderInput(data) {
   const errors = [];
 
   if (!isValidCustomerUserId(data.userId)) {
-    errors.push('會員登入狀態失效，請重新登入 UBee 帳號。');
+    errors.push('安全訂單憑證失效，請重新確認下單聯絡資料。');
   }
 
   const hasRemark = !!String(data.note || data.item || '').trim();
@@ -32995,9 +33070,12 @@ async function calculateCustomerRouteThroughStops(originAddress, stops = []) {
 // =====================================================
 // UBee 第二送達點 V2 唯一新單計價函式：完全取代固定 +50 / 70:30 舊路徑。
 // 邊界採距離原始公尺數，不先四捨五入（22.0 km 仍為 $310，超過 22.0 km 才為 $360）。
+function isCustomerRouteDistanceValid(value) {
+  return (typeof value==='number'||(typeof value==='string'&&value.trim()!=='')) && Number.isFinite(Number(value)) && Number(value)>=0;
+}
 function getCustomerSecondStopTierFee(distanceMeters) {
   const meters = Number(distanceMeters);
-  if (!Number.isFinite(meters) || meters < 0) {
+  if (!isCustomerRouteDistanceValid(distanceMeters)) {
     const error = new Error('第二送達點距離資料無效，請重新估價。');
     error.code = 'SECOND_STOP_DISTANCE_INVALID';error.statusCode = 422;throw error;
   }
@@ -33024,7 +33102,7 @@ function applyCustomerSecondStopPrice(price = {}, route = null, serviceMode = 'n
   const segments = Array.isArray(route?.routeSegments) ? route.routeSegments : [];
   const extraStopCount = segments.length > 1 ? 1 : 0;
   const secondLeg = extraStopCount ? segments[1] : null;
-  if (extraStopCount && (!Number.isFinite(Number(secondLeg?.distanceMeters)) || Number(secondLeg.distanceMeters) < 0)) {
+  if (extraStopCount && !isCustomerRouteDistanceValid(secondLeg?.distanceMeters)) {
     const error = new Error('第二送達點道路路線不完整，請重新估價。');
     error.code = 'SECOND_STOP_ROUTE_INVALID';error.statusCode = 422;throw error;
   }
@@ -40142,7 +40220,26 @@ app.get('/api/customer/order-operations/:key',requireCustomerAuth,async(req,res)
     if(!/^[a-zA-Z0-9_-]{20,80}$/.test(key))return res.status(400).json({success:false,message:'操作識別碼不正確。'});
     const order=await lifecycleReadOperation(lifecycleOperationRef(req.customerAuth.customerId,key),req.customerAuth.customerId);
     return res.json(order?lifecycleRecoveredOrder(order):{success:true,orderId:null});
-  }catch(e){return res.status(e.statusCode||503).json({success:false,code:e.code||'ORDER_OPERATION_UNAVAILABLE',message:'暫時無法確認訂單操作，請勿重新建立。'});}
+  }catch(e){if(e.code==='ORDER_OPERATION_ABANDONED')return res.json({success:true,abandoned:true,orderId:null});return res.status(e.statusCode||503).json({success:false,code:e.code||'ORDER_OPERATION_UNAVAILABLE',message:'暫時無法確認訂單操作，請勿重新建立。'});}
+});
+app.post('/api/customer/order-operations/:key/abandon',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const key=String(req.params.key||''),customerId=req.customerAuth.customerId;
+    if(!/^[a-zA-Z0-9_-]{20,80}$/.test(key))return res.status(400).json({success:false,code:'ORDER_OPERATION_KEY_INVALID',message:'操作識別碼不正確。'});
+    const ref=lifecycleOperationRef(customerId,key);
+    const result=await db.runTransaction(async tx=>{
+      const doc=await tx.get(ref),op=doc.data()||{};
+      if(!doc.exists){tx.create(ref,{customerId,operationStatus:'abandoned',createdAtMs:Date.now()});return {abandoned:true};}
+      if(op.customerId!==customerId)throw lifecycleConflict('ORDER_OPERATION_CONFLICT','操作歸屬不一致。');
+      if(op.operationStatus==='abandoned')return {abandoned:true};
+      if(!op.orderId)throw lifecycleConflict('ORDER_OPERATION_INCONSISTENT','操作紀錄待確認。');
+      const order=await tx.get(db.collection('orders').doc(op.orderId));
+      if(!order.exists||!isSameCustomerUserId(order.data(),customerId))throw lifecycleConflict('ORDER_OPERATION_INCONSISTENT','訂單紀錄待確認。');
+      return {order:{...order.data(),id:order.id}};
+    });
+    return res.json(result.order?lifecycleRecoveredOrder(result.order):{success:true,abandoned:true,orderId:null});
+  }catch(e){return res.status(e.statusCode||503).json({success:false,code:e.code||'ORDER_OPERATION_UNAVAILABLE',message:'目前無法安全確認上一筆送單，請勿重複建立。'});}
 });
 app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req, res) => {
     try {
@@ -41087,223 +41184,54 @@ const customerPayableTotal = serviceSubtotal + advancePayment;
 });
 
 app.post('/api/orders/:orderId/payment-method', requireCustomerAuth, async (req, res) => {
+  res.setHeader('Cache-Control','no-store');
   try {
-    const orderId = String(req.params.orderId || '').toUpperCase();
-    const { paymentMethod } = req.body;
-    const requestUserId = req.customerAuth.customerId;
-    const order = await getOrder(orderId);
-
-    if (!order) {
-      return res.status(404).json({
-        success: false,
-        error: '找不到此訂單',
-      });
-    }
-
-    if (!isSameCustomerUserId(order, requestUserId)) {
-      return res.status(403).json({
-        success: false,
-        error: '此訂單只能由原本下單的客人設定付款方式',
-      });
-    }
-
-    const normalizedPaymentMethod = String(paymentMethod || '').trim().toLowerCase();
-
-    if (normalizedPaymentMethod !== 'cash') {
-      return res.status(400).json({
-        success: false,
-        error: '街口支付目前尚未開放，請改用現金單。',
-      });
-    }
-
-    const currentStatus = String(order.status || '').trim();
-
-    // Payment Idempotency V1：如果現金付款其實已確認成功，只是客戶端沒有收到上一個回應，
-    // 再送一次相同請求時直接回傳目前訂單，不得把成功狀態誤報成失敗。
-    if (
-      String(order.paymentMethod || '').trim().toLowerCase() === 'cash' &&
-      order.isCashOrder === true &&
-      order.paymentStatus === 'cash_on_delivery' &&
-      !['pending_payment', 'merchant_pending'].includes(currentStatus)
-    ) {
-      const existingTotal = Math.max(0, Math.round(Number(
-        order.customerPayableTotal ||
-        order.payableTotal ||
-        order.riderDisplayTotal ||
-        order.total ||
-        0
-      )));
-      return res.json({
-        success: true,
-        idempotent: true,
-        orderId,
-        status: currentStatus,
-        paymentMethod: 'cash',
-        paymentMethodLabel: '現金付款',
-        paymentLabel: '現金付款',
-        paymentStatus: 'cash_on_delivery',
-        isCashOrder: true,
-        cashCollectAmount: Math.max(0, Math.round(Number(order.cashCollectAmount || existingTotal))),
-        total: existingTotal,
-        customerPayableTotal: existingTotal,
-        advancePayment: parseNonNegativeMoney(order.advancePayment),
-        paymentInfo: getPaymentInfo('cash', existingTotal),
-        message: '現金單已確認，沿用目前任務狀態。',
-      });
-    }
-
-    // 正式版保護：
-    // 正常情況只允許 pending_payment。
-    // 但為了救目前已經被舊邏輯建成 merchant_pending 的單，也允許 merchant_pending 回來設定付款。
-    if (!['pending_payment', 'merchant_pending'].includes(currentStatus)) {
-      return res.status(400).json({
-        success: false,
-        error: `此訂單目前狀態為「${getStatusLabel(order.status)}」，不可再變更付款方式`,
-      });
-    }
-
-    const advancePayment = parseNonNegativeMoney(order.advancePayment);
-
-    const serviceSubtotal = Math.max(0, Math.round(Number(
-      order.serviceSubtotal ||
-      order.serviceTotal ||
-      order.total ||
-      order.price ||
-      0
-    )));
-
-    const customerPayableTotal = Math.max(0, Math.round(Number(
-      order.customerPayableTotal ||
-      order.payableTotal ||
-      order.riderDisplayTotal ||
-      (serviceSubtotal + advancePayment) ||
-      0
-    )));
-
-    order.customerPayableTotal = customerPayableTotal;
-    order.payableTotal = customerPayableTotal;
-    order.riderDisplayTotal = customerPayableTotal;
-    order.advancePayment = advancePayment;
-
-    if (normalizedPaymentMethod === 'cash') {
-      order.paymentMethod = 'cash';
-      order.paymentMethodLabel = '現金付款';
-      order.paymentLabel = '現金付款';
-      order.paymentStatus = 'cash_on_delivery';
-      order.customerPaymentMethod = 'cash';
-      order.customerPaymentStatus = 'pending_collection';
-      order.platformPaymentMethod = 'jkopay';
-      order.platformFeeStatus = 'not_due';
-      order.platformFeePaidAt = null;
-      order.platformFeePaidAtMs = 0;
-
-      order.isCashOrder = true;
-      order.cashCollectAmount = customerPayableTotal;
-      order.cashCollected = false;
-
-      order.isPaid = false;
-      order.paidAt = null;
-
-      const scheduledOrder =
-        isScheduledOrderTiming(order);
-
-      // 立即單：直接進入待派單。
-      // 預約單：進入預約任務池，不會立刻要求小U出發。
-      order.status =
-        scheduledOrder
-          ? 'pending_schedule'
-          : 'pending_dispatch';
-
-      order.riderStatus =
-        order.status;
-
-      order.scheduleStatus =
-        scheduledOrder
-          ? 'awaiting_rider'
-          : (
-              order.scheduleStatus ||
-              'not_applicable'
-            );
-
-      order.updatedAt = admin.firestore.FieldValue.serverTimestamp();
-
-      await saveOrder(order);
-
-      // Dispatch Single-Owner V1：立即單的派單啟動統一交給 saveOrder()。
-      // saveOrder() 在 pending_dispatch 且尚未 pushSentAt 時會呼叫 startOrderDispatchInBackground()，
-      // 此處不得再建立第二個 dispatch cycle，避免重複 Push／重複排程。
-
-      if (scheduledOrder) {
-        setImmediate(() => {
-          sendNewOrderPushToRiders(
-            order,
-            null,
-            {
-              allowOffline: true,
-              scheduled: true,
-            }
-          ).catch((pushError) => {
-            console.error(
-              '⚠️ 預約任務已建立，但通知可承接小U失敗：',
-              pushError
-            );
-          });
-        });
+    const orderId=String(req.params.orderId||'').trim().toUpperCase();
+    if(String(req.body?.paymentMethod||'').trim().toLowerCase()!=='cash')return res.status(400).json({success:false,error:'街口支付目前尚未開放，請改用現金單。'});
+    const ref=db.collection('orders').doc(orderId);
+    const result=await db.runTransaction(async tx=>{
+      const doc=await tx.get(ref);
+      if(!doc.exists)throw customerAuthError('找不到此訂單',404,'ORDER_NOT_FOUND');
+      const order={...doc.data(),id:doc.id};
+      if(!isSameCustomerUserId(order,req.customerAuth.customerId))throw customerAuthError('此訂單只能由原本下單的客人設定付款方式',403,'ORDER_OWNER_REQUIRED');
+      const status=String(order.status||'').trim().toLowerCase();
+      const allowed=['pending_payment','merchant_pending'];
+      if(order.postPickupCancellationRequested===true)throw customerAuthError('訂單已有取消申請，不可再確認現金單。',409,'ORDER_PAYMENT_STATE_CHANGED');
+      if(!allowed.includes(status)){
+        if(order.paymentMethod==='cash'&&order.isCashOrder===true&&order.paymentStatus==='cash_on_delivery'&&!['cancelled','canceled','completed','done'].includes(status)&&order.postPickupCancellationRequested!==true)return {order,changed:false};
+        throw customerAuthError('此訂單目前狀態不可再變更付款方式',409,'ORDER_PAYMENT_STATE_CHANGED');
       }
-
-      setImmediate(() => {
-  notifyCustomer(
-    order,
-    createTextMessage(
-      scheduledOrder
-        ? (
-            `📅 UBee 預約需求已建立\n\n` +
-            `預約時間：${order.scheduleLabel || '-'}\n` +
-            `系統正在媒合可以在指定時間執行的小U。\n` +
-            `任務完成時由小U向你收取現金，預計收取 NT$${customerPayableTotal}。`
-          )
-        : (
-            `你已選擇付款方式：現金付款\n\n` +
-            `本單將由騎士於任務完成時向你收取現金。\n` +
-            `預計收取金額：NT$${customerPayableTotal}。`
-          )
-    )
-  ).catch((notifyErr) => {
-    console.error(
-      '⚠️ 現金單設定成功，但背景通知客人失敗：',
-      notifyErr
-    );
-  });
-});
-
-      return res.json({
-        success: true,
-        orderId,
-        status: order.status,
-        paymentMethod: 'cash',
-        paymentMethodLabel: '現金付款',
-        paymentLabel: '現金付款',
-        paymentStatus: 'cash_on_delivery',
-        isCashOrder: true,
-        cashCollectAmount: customerPayableTotal,
-        total: customerPayableTotal,
-        customerPayableTotal,
-        advancePayment,
-        paymentInfo: getPaymentInfo('cash', customerPayableTotal),
-        message:
-          scheduledOrder
-            ? '已建立預約需求，系統開始媒合可於指定時間執行的小U。'
-            : '已選擇現金單，系統開始媒合騎士。',
+      const advancePayment=parseNonNegativeMoney(order.advancePayment);
+      const serviceSubtotal=Math.max(0,Math.round(Number(order.serviceSubtotal||order.serviceTotal||order.total||order.price||0)));
+      const total=Math.max(0,Math.round(Number(order.customerPayableTotal||order.payableTotal||order.riderDisplayTotal||(serviceSubtotal+advancePayment)||0)));
+      if(!Number.isFinite(total)||total<=0)throw customerAuthError('訂單金額無效，請聯絡平台。',409,'ORDER_AMOUNT_INVALID');
+      const scheduled=isScheduledOrderTiming(order), next=scheduled?'pending_schedule':'pending_dispatch', now=Date.now();
+      const patch={customerPayableTotal:total,payableTotal:total,riderDisplayTotal:total,advancePayment,
+        paymentMethod:'cash',paymentMethodLabel:'現金付款',paymentLabel:'現金付款',paymentStatus:'cash_on_delivery',customerPaymentMethod:'cash',customerPaymentStatus:'pending_collection',platformPaymentMethod:'jkopay',platformFeeStatus:'not_due',platformFeePaidAt:null,platformFeePaidAtMs:0,isCashOrder:true,cashCollectAmount:total,cashCollected:false,isPaid:false,paidAt:null,status:next,riderStatus:next,customerTrackingStatus:next,scheduleStatus:scheduled?'awaiting_rider':(order.scheduleStatus||'not_applicable'),statusUpdatedAtMs:now,customerTrackingUpdatedAtMs:now,updatedAt:admin.firestore.FieldValue.serverTimestamp()};
+      tx.update(ref,patch);
+      return {order:{...order,...patch},changed:true};
+    });
+    const {order,changed}=result;
+    const customerPayableTotal=getOrderCustomerPayableTotal(order),advancePayment=parseNonNegativeMoney(order.advancePayment),scheduledOrder=isScheduledOrderTiming(order);
+    // Only the transaction winner launches existing side effects. Firestore remains authoritative.
+    if(changed){
+      delete orders[orderId];
+      if(!scheduledOrder)startOrderDispatchInBackground(order);
+      setImmediate(async()=>{
+        try{
+          const fresh=await ref.get();
+          if(!fresh.exists)return;
+          const latest={...fresh.data(),id:fresh.id};
+          if(latest.status!==order.status||latest.postPickupCancellationRequested===true)return;
+          if(scheduledOrder)await sendNewOrderPushToRiders(latest,null,{allowOffline:true,scheduled:true}).catch(e=>console.warn('預約任務通知失敗',e));
+          await notifyCustomer(latest,createTextMessage(scheduledOrder
+            ? `📅 UBee 預約需求已建立\n\n預約時間：${latest.scheduleLabel||'-'}\n系統正在媒合可執行的小U。\n預計收取 NT$${customerPayableTotal}。`
+            : `你已選擇付款方式：現金付款\n\n本單將由小U於任務完成時收取現金。\n預計收取 NT$${customerPayableTotal}。`)).catch(e=>console.warn('現金確認通知失敗',e));
+        }catch(e){console.warn('現金確認背景通知失敗',e);}
       });
     }
-
-  } catch (error) {
-    console.error('❌ 設定付款方式失敗：', error);
-    return res.status(500).json({
-      success: false,
-      error: '設定付款方式失敗',
-    });
-  }
+    return res.json({success:true,idempotent:!changed,orderId,status:order.status,statusUpdatedAtMs:Number(order.statusUpdatedAtMs||0),customerTrackingStatus:order.customerTrackingStatus||order.status,paymentMethod:'cash',paymentMethodLabel:'現金付款',paymentLabel:'現金付款',paymentStatus:'cash_on_delivery',isCashOrder:true,cashCollectAmount:order.cashCollectAmount||customerPayableTotal,total:customerPayableTotal,customerPayableTotal,advancePayment,paymentInfo:getPaymentInfo('cash',customerPayableTotal),message:changed?'現金單已確認。':'現金單已確認，沿用目前任務狀態。'});
+  }catch(error){console.error('現金付款確認失敗',error);return res.status(error.statusCode||503).json({success:false,code:error.code||'ORDER_PAYMENT_UNAVAILABLE',error:error.statusCode?error.message:'目前無法確認付款結果，請先查詢訂單。'});}
 });
 
 app.post('/api/orders/:orderId/paid', async (req, res) => {
@@ -44425,7 +44353,7 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
     const requestUserId = req.customerAuth.customerId;
 
     const order =
-      await getOrder(orderId);
+      await db.collection('orders').doc(orderId).get().then(doc=>doc.exists?{...doc.data(),id:doc.id}:null);
 
     if (!order) {
       return res
@@ -51316,6 +51244,7 @@ function buildCustomerTrackingPayload(order = {}, incident = null, nowMs = Date.
 
   return {
     trackingVersion:'customer-tracking-v3-2026-07-27',
+    ...customerPublicDeliveryProgress(order),
     serverTimeMs:nowMs,
     orderId:String(order.id || '').trim().toUpperCase(),
     status,
@@ -51392,6 +51321,11 @@ function customerOrderApiTimeMs(value) {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function customerPublicDeliveryProgress(order={}) {
+  const stops=Array.isArray(order.deliveryStops)?order.deliveryStops.slice(0,20):[];
+  return {deliveryStops:stops.map((s,i)=>({index:i+1,dropoffAddress:String(s?.dropoffAddress||''),dropoffAddressNote:String(s?.dropoffAddressNote||''),customerName:String(s?.customerName||''),customerPhone:String(s?.customerPhone||''),status:String(s?.status||''),completedAtMs:customerOrderApiTimeMs(s?.completedAtMs),arrivedAtMs:customerOrderApiTimeMs(s?.arrivedAtMs)})),multiDropoff:stops.length>1,stopCount:stops.length||1,currentDeliveryStopIndex:Math.max(0,Math.min(stops.length-1,Number(order.currentDeliveryStopIndex)||0)),completedDeliveryStopCount:Math.max(0,Math.min(stops.length,Number(order.completedDeliveryStopCount)||0)),finalDropoffAddress:String(order.finalDropoffAddress||stops.at(-1)?.dropoffAddress||order.dropoffAddress||'')};
+}
+
 function sanitizeCustomerOrderForApi(order = {}) {
   const riderCurrentLat = Number(
     order.riderCurrentLat ?? order.riderCurrentLocation?.lat
@@ -51403,6 +51337,7 @@ function sanitizeCustomerOrderForApi(order = {}) {
     id: String(order.id || ''),
     status: String(order.status || ''),
     ...getPostPickupCancelPublicFieldsV1(order),
+    ...customerPublicDeliveryProgress(order),
     riderStatus: String(order.riderStatus || order.status || ''),
     customerTrackingStatus: String(order.customerTrackingStatus || order.status || ''),
     statusUpdatedAtMs: Number(
@@ -51516,48 +51451,28 @@ function sanitizeCustomerOrderForApi(order = {}) {
   };
 }
 
-app.get('/api/customer/orders', requireCustomerAuth, async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const customerId = req.customerAuth.customerId;
-    const requestedLimit = Math.max(1, Math.min(100, Number(req.query.limit || 50)));
-    const snapshot = await db
-      .collection('orders')
-      .where('userId', '==', customerId)
-      .limit(120)
-      .get();
-
-    let orders = snapshot.docs
-      .map(doc => sanitizeCustomerOrderForApi({ id: doc.id, ...(doc.data() || {}) }))
-      .sort((a, b) => (b.createdAtMs || b.updatedAtMs) - (a.createdAtMs || a.updatedAtMs));
-
-    const statusGroup = String(req.query.status || '').trim().toLowerCase();
-    if (statusGroup === 'active') {
-      const terminal = new Set(['completed', 'done', 'cancelled', 'canceled']);
-      orders = orders.filter(order => !terminal.has(String(order.status).toLowerCase()));
-    } else if (statusGroup === 'completed') {
-      const completed = new Set(['completed', 'done']);
-      orders = orders.filter(order => completed.has(String(order.status).toLowerCase()));
-    }
-
-    orders = orders.slice(0, requestedLimit);
-    const taskCount = snapshot.docs
-      .map(doc => String(doc.data()?.status || '').toLowerCase())
-      .filter(status => !['cancelled', 'canceled', 'quote_only', 'draft_confirm'].includes(status))
-      .length;
-
-    return res.json({
-      success: true,
-      orders,
-      stats: { taskCount, couponCount: 0 },
-    });
-  } catch (error) {
-    console.error('❌ 讀取客戶訂單清單失敗：', error);
-    return res.status(500).json({
-      success: false,
-      error: '訂單清單讀取失敗，請稍後再試。',
-    });
-  }
+function paginateCustomerOrders(items,requestedLimit,statusGroup,cursor){
+  const terminal=new Set(['completed','done','cancelled','canceled']);
+  const time=o=>o.createdAtMs||o.updatedAtMs||0;
+  const cmp=(a,b)=>time(b)-time(a)||(a.id<b.id?1:a.id>b.id?-1:0);
+  let filtered=items.filter(o=>statusGroup==='active'?!terminal.has(o.status.toLowerCase()):statusGroup==='completed'?['completed','done'].includes(o.status.toLowerCase()):statusGroup==='cancelled'?['cancelled','canceled'].includes(o.status.toLowerCase()):true).sort(cmp);
+  if(cursor){const c=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'));if(!Array.isArray(c)||c.length!==2||!Number.isFinite(c[0])||typeof c[1]!=='string')throw customerAuthError('分頁識別碼無效。',400,'ORDER_CURSOR_INVALID');filtered=filtered.filter(o=>cmp(o,{createdAtMs:c[0],id:c[1]})>0);}
+  const orders=filtered.slice(0,requestedLimit),last=orders.at(-1);
+  return {orders,nextCursor:filtered.length>requestedLimit&&last?Buffer.from(JSON.stringify([time(last),last.id])).toString('base64url'):null};
+}
+app.get('/api/customer/orders',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const limit=Number(req.query.limit||50),requestedLimit=Number.isFinite(limit)?Math.max(1,Math.min(100,Math.floor(limit))):50;
+    const cursor=String(req.query.cursor||'');
+    if(cursor.length>512)return res.status(400).json({success:false,code:'ORDER_CURSOR_INVALID',message:'分頁識別碼無效。'});
+    const snapshot=await db.collection('orders').where('userId','==',req.customerAuth.customerId).get();
+    const items=snapshot.docs.map(doc=>sanitizeCustomerOrderForApi({...doc.data(),id:doc.id}));
+    let page;try{page=paginateCustomerOrders(items,requestedLimit,String(req.query.status||'').toLowerCase(),cursor)}catch(e){return res.status(400).json({success:false,code:'ORDER_CURSOR_INVALID',message:'分頁識別碼無效。'});}
+    const taskCount=items.filter(o=>!['cancelled','canceled','quote_only','draft_confirm'].includes(o.status.toLowerCase())).length;
+    const activeOrders=String(req.query.includeActive||'')==='1'?items.filter(o=>!['completed','done','cancelled','canceled'].includes(o.status.toLowerCase())):undefined;
+    return res.json({success:true,...page,...(activeOrders?{activeOrders}:{}),stats:{taskCount,couponCount:0}});
+  }catch(error){console.error('讀取客戶訂單清單失敗',error);return res.status(503).json({success:false,error:'訂單清單讀取失敗，請稍後再試。'});}
 });
 
 app.get('/api/customer/orders/:orderId/tracking', requireCustomerAuth, async (req, res) => {
@@ -51568,7 +51483,7 @@ app.get('/api/customer/orders/:orderId/tracking', requireCustomerAuth, async (re
     if (!orderId) {
       return res.status(400).json({ success:false, error:'缺少訂單編號' });
     }
-    const order = await getOrder(orderId);
+    const order = await db.collection('orders').doc(orderId).get().then(doc=>doc.exists?{...doc.data(),id:doc.id}:null);
     if (!order) {
       return res.status(404).json({ success:false, error:'查無此訂單' });
     }
