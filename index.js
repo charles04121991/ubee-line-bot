@@ -10933,11 +10933,8 @@ function getRiderPendingPreviewRegion(order = {}) {
       ? inferTaiwanRegion(pickupAddress)
       : { city:'', district:'', fullDistrict:'' };
 
-  const pickupCity = normalizeTaiwanCityName(
-    order.pickupCity ||
-    inferred.city ||
-    ''
-  );
+  // 使用與後端任務派送相同的服務縣市來源，避免通過 API 後又遭前端二次排除。
+  const pickupCity = getOrderDispatchServiceCity(order);
 
   const pickupDistrict = normalizeTaiwanRegionText(
     order.pickupDistrict ||
@@ -12053,18 +12050,36 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
     // Schedule Pool HF1：即時單與預約單分開查詢，避免共用 limit(300)
     // 時被大量即時待派單佔滿，導致 pending_schedule 永遠無法進入候選池。
     // 仍只查待承接狀態；scheduled_reserved/confirmed 必須走 /scheduled-orders。
-    const [dispatchSnap, scheduleSnap] = await Promise.all([
-      db.collection('orders')
-        .where('status', 'in', UBEE_RIDER_PENDING_DISPATCH_STATUSES)
-        .limit(300)
-        .get(),
-      db.collection('orders')
-        .where('status', '==', 'pending_schedule')
-        .limit(300)
-        .get(),
+    // Integrated Stability RC1: 游標分頁，避免只取前 300 筆而漏掉後續待派單訂單。
+    // 不新增 Firestore 排序及複合索引。為避免高流量輪詢造成無界讀取，最多掃 4 頁，
+    // 若達上限保留警告，不宣稱已查完所有候選；上線前必須完成真實索引/負載驗證。
+    const fetchTaskPoolPages = async (operator, statuses) => {
+      const maxPages = 4;
+      const pageSize = 300;
+      let cursor = null;
+      const docs = [];
+      let truncated = false;
+      for (let page = 0; page < maxPages; page += 1) {
+        let query = db.collection('orders').where('status', operator, statuses);
+        if (cursor) query = query.startAfter(cursor);
+        const snapshot = await query.limit(pageSize).get();
+        const pageDocs = Array.isArray(snapshot?.docs) ? snapshot.docs : [];
+        docs.push(...pageDocs);
+        if (pageDocs.length < pageSize) return { docs, truncated:false };
+        cursor = pageDocs[pageDocs.length - 1];
+        truncated = page + 1 >= maxPages;
+      }
+      return { docs, truncated };
+    };
+    const [dispatchPool, schedulePool] = await Promise.all([
+      fetchTaskPoolPages('in', UBEE_RIDER_PENDING_DISPATCH_STATUSES),
+      fetchTaskPoolPages('==', 'pending_schedule'),
     ]);
+    if (dispatchPool.truncated || schedulePool.truncated) {
+      console.warn('[UBee task pool] candidate scan page cap reached; some tasks may be omitted.');
+    }
     const candidateDocuments = new Map();
-    for (const doc of [...dispatchSnap.docs, ...scheduleSnap.docs]) {
+    for (const doc of [...dispatchPool.docs, ...schedulePool.docs]) {
       candidateDocuments.set(doc.id, doc);
     }
 
@@ -32979,7 +32994,7 @@ async function calculateCustomerRouteThroughStops(originAddress, stops = []) {
 
 // =====================================================
 // UBee 第二送達點 V2 唯一新單計價函式：完全取代固定 +50 / 70:30 舊路徑。
-// 邊界採距離原始公尺數，不先四捨五入（22.0 km 起 $360）。
+// 邊界採距離原始公尺數，不先四捨五入（22.0 km 仍為 $310，超過 22.0 km 才為 $360）。
 function getCustomerSecondStopTierFee(distanceMeters) {
   const meters = Number(distanceMeters);
   if (!Number.isFinite(meters) || meters < 0) {
@@ -32994,13 +33009,13 @@ function getCustomerSecondStopTierFee(distanceMeters) {
   if (meters <= 5000) return 70;
   if (meters <= 7000) return 90;
   if (meters <= 10000) return 120;
-  if (meters < 11000) return 140;
+  if (meters <= 11000) return 140;
   if (meters <= 15000) return 180;
   if (meters <= 17000) return 220;
   if (meters <= 20000) return 280;
-  if (meters < 22000) return 310;
-  if (meters < 25000) return 360;
-  if (meters < 28000) return 400;
+  if (meters <= 22000) return 310;
+  if (meters <= 25000) return 360;
+  if (meters <= 28000) return 400;
   return 420;
 }
 
