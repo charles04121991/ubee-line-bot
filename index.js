@@ -1,6 +1,6 @@
-// UBee Customer V1.7.0 RC6.3 HF4.9.1 — Customer Lifecycle Reliability RC2 (TEST CANDIDATE)
+// UBee Customer V1.7.0 RC6.3 HF4.9.2 — Customer Production Integrity RC3 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-1-lifecycle-reliability-rc2-test';
+const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-2-production-integrity-rc3-test';
 // UBee Order Lifecycle RC1 Stage 3 — TEST ONLY; operational handover, no new finance authority.
 // UBee Order Lifecycle Reliability RC1 — Stage 1 TEST CANDIDATE; no deployment.
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
@@ -3128,6 +3128,7 @@ async function sendNewOrderPushToRiders(
 
 
     const notifiedRiderDocIds = [];
+    let webPushSuccess=0,webPushFail=0,expiredCount=0,retryableCount=0,skippedRiderCount=0,eligibleCount=0,dispatchError='';
     
 
     // ==============================
@@ -3138,6 +3139,7 @@ async function sendNewOrderPushToRiders(
         !WEB_PUSH_PUBLIC_KEY ||
         !WEB_PUSH_PRIVATE_KEY
       ) {
+        dispatchError="WEB_PUSH_NOT_CONFIGURED";
         console.warn(
           "⚠️ Web Push VAPID 尚未設定，略過 iPhone Web Push 派單通知"
         );
@@ -3166,9 +3168,7 @@ async function sendNewOrderPushToRiders(
           .limit(1000)
           .get();
 
-        let webPushSuccess = 0;
-        let webPushFail = 0;
-        let skippedRiderCount = 0;
+
         
         const pushPayload = JSON.stringify({
           title:
@@ -3304,6 +3304,7 @@ async function sendNewOrderPushToRiders(
                     // City-isolated Dispatch V4.12：不使用距離半徑，但必須與訂單取件縣市相同。
           // 上線、審核通過、非忙碌、Web Push 可用與預約時段仍保留。
           
+          eligibleCount += 1;
           pushTasks.push(
             webpush
               .sendNotification(
@@ -3352,16 +3353,14 @@ async function sendNewOrderPushToRiders(
                     pushErr.statusCode
                   );
 
+                if(statusCode===404||statusCode===410)expiredCount++;else retryableCount++;
                 // 404 / 410 代表這支手機的訂閱已失效，
                 // 直接關閉避免之後一直失敗
                 if (
                   statusCode === 404 ||
                   statusCode === 410
                 ) {
-                  await db
-                    .collection(RIDER_V2_COLLECTIONS.riders)
-                    .doc(riderDoc.id)
-                    .set(
+                  await db.runTransaction(async tx=>{const fresh=await tx.get(riderDoc.ref);if(!fresh.exists||fresh.data().webPushSubscription?.endpoint!==subscription.endpoint||JSON.stringify(fresh.data().webPushSubscription?.keys||{})!==JSON.stringify(subscription.keys||{}))return;tx.set(riderDoc.ref,
                       {
                         webPushSubscription:
                           admin.firestore.FieldValue.delete(),
@@ -3377,7 +3376,7 @@ async function sendNewOrderPushToRiders(
                       {
                         merge: true
                       }
-                    );
+                    );}).catch(e=>console.warn("expired rider subscription cleanup failed",e?.code||e?.message));
                 }
               })
           );
@@ -3395,6 +3394,7 @@ async function sendNewOrderPushToRiders(
       }
 
     } catch (webPushErr) {
+      dispatchError="WEB_PUSH_QUERY_OR_SEND_FAILED";
       console.error(
         "UBee Web Push 新任務通知失敗:",
         webPushErr
@@ -3404,7 +3404,10 @@ async function sendNewOrderPushToRiders(
     // UBee 規則：派單／重新轉派只通知小U端，不推送「任務重新轉派」到審核／管理群。
     // 保留重新開放接單、全區任務池、Web Push 與調度邏輯。
     return {
-      success: true,
+      success: !dispatchError&&retryableCount===0,
+      error:dispatchError||(retryableCount?"WEB_PUSH_RETRYABLE_FAILURE":""),
+      outcome:dispatchError?"unavailable":retryableCount?(webPushSuccess?"partial":"retryable_failure"):(webPushSuccess?"sent":expiredCount?"expired_only":"no_eligible_riders"),
+      eligibleCount, sentCount:webPushSuccess, failedCount:webPushFail, expiredCount, retryableCount,
       orderId,
       notifiedRiderDocIds:
         Array.from(
@@ -3612,7 +3615,7 @@ async function runDispatchPushWave(
       }
     );
 
-  if(pushResult?.success!==true)throw new Error("DISPATCH_PUSH_FAILED");
+  const dispatchFailed=pushResult?.success!==true;
 
   const newlyNotified =
     Array.isArray(
@@ -3666,7 +3669,7 @@ async function runDispatchPushWave(
 
   const updateData = {
     dispatchPushStage:
-      safeStage === 'all' ? 'all' : 'all',
+      dispatchFailed ? 'retry_pending' : 'all',
 
     dispatchPushLastRadiusKm:
       null,
@@ -3687,7 +3690,7 @@ async function runDispatchPushWave(
       safeStage
     );
 
-  if (timestampField) {
+  if (timestampField && !dispatchFailed) {
     updateData[timestampField] =
       admin.firestore.FieldValue
         .serverTimestamp();
@@ -3704,6 +3707,7 @@ async function runDispatchPushWave(
 
   const committed=await db.runTransaction(async tx=>{const fresh=await tx.get(orderRef);if(!fresh.exists||fresh.data().status!=="pending_dispatch"||fresh.data().dispatchPushCycleId!==safeCycleId)return false;tx.update(orderRef,updateData);return true;});
   if(!committed)return false;
+  if(dispatchFailed)throw new Error(pushResult?.error||"DISPATCH_PUSH_FAILED");
 
   console.log(
     `UBee 全區任務池通知完成：` +
@@ -3894,6 +3898,8 @@ function scheduleDispatchPushWave(
           `❌ UBee ${wave.stage} 派單失敗：${safeOrderId}`,
           error
         );
+        const retry=setTimeout(()=>scheduleDispatchPushWave(safeOrderId,safeCycleId,waveIndex,Date.now()),DISPATCH_PUSH_RESTART_DELAY_MS);
+        const timers=dispatchPushTimers.get(safeOrderId)||[];timers.push(retry);dispatchPushTimers.set(safeOrderId,timers);
       }
     }, remainingDelayMs);
 
@@ -4014,14 +4020,13 @@ async function startDispatchPushAllOnlyRound(
     `週期 ${cycleId}`
   );
 
-  const allWaveCompleted =
-    await runDispatchPushWave(
-      safeOrderId,
-      cycleId,
-      null,
-      "all",
-      false
-    );
+  let allWaveCompleted=false;
+  try{allWaveCompleted=await runDispatchPushWave(safeOrderId,cycleId,null,"all");}
+  catch(error){
+    console.warn('全區派單待重試',error?.code||error?.message);
+    const retry=setTimeout(()=>scheduleDispatchPushWave(safeOrderId,cycleId,0,Date.now()),DISPATCH_PUSH_RESTART_DELAY_MS);
+    const timers=dispatchPushTimers.get(safeOrderId)||[];timers.push(retry);dispatchPushTimers.set(safeOrderId,timers);
+  }
 
   if (allWaveCompleted) {
     scheduleNextDispatchPushRound(
@@ -5710,6 +5715,14 @@ async function loadCustomerAuth(req) {
     customerId,
     account,
   };
+}
+
+async function assertCustomerWriteSession(tx, auth) {
+  if(!auth?.sessionRef || !/^customer_[a-f0-9]{32}$/.test(String(auth.customerId||'')))throw customerAuthError('訂單憑證已失效，請重新確認。',401,'CUSTOMER_LOGIN_REQUIRED');
+  const [session,account]=await Promise.all([tx.get(auth.sessionRef),tx.get(db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(auth.customerId))]);
+  const s=session.data()||{},a=account.data()||{};
+  if(!session.exists||!account.exists||s.customerId!==auth.customerId||s.revoked===true||!(Number(s.expiresAtMs)>Date.now())||String(a.status||'active')!=='active'||Number(a.passwordVersion||1)!==Number(s.passwordVersion||1))throw customerAuthError('訂單憑證已失效，請重新確認。',401,'CUSTOMER_LOGIN_REQUIRED');
+  return a;
 }
 
 async function customerAuthOptional(req, res, next) {
@@ -8135,14 +8148,16 @@ app.post('/api/customer/push-subscription', requireCustomerAuth, async (req, res
 
     const ownerRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId);
     const endpointRef=db.collection('customerPushEndpointOwners').doc(subscriptionId);
+    const bindingId=crypto.randomBytes(16).toString('hex');
     await db.runTransaction(async tx=>{
       const [owner,session]=await Promise.all([tx.get(ownerRef),tx.get(req.customerAuth.sessionRef)]);
       const a=owner.data()||{},s=session.data()||{};
       if(!owner.exists||!session.exists||s.customerId!==customerId||s.revoked===true||Number(s.expiresAtMs||0)<=Date.now()||a.status!=='active'||Number(a.passwordVersion||1)!==Number(s.passwordVersion||1))throw customerAuthError('訂單憑證已失效。',401,'GUEST_SESSION_REQUIRED');
-      tx.set(endpointRef,{customerId,passwordVersion:Number(a.passwordVersion||1),updatedAtMs:nowMs});
+      tx.set(endpointRef,{customerId,passwordVersion:Number(a.passwordVersion||1),bindingId,updatedAtMs:nowMs});
       tx.set(ref,
       {
         passwordVersion:Number(a.passwordVersion||1),
+        bindingId,
         id: subscriptionId,
         subscription,
         endpoint: subscription.endpoint,
@@ -8158,6 +8173,7 @@ app.post('/api/customer/push-subscription', requireCustomerAuth, async (req, res
     );
     });
 
+    void cleanupCustomerPushSubscriptions(customerId).catch(e=>console.warn("customer subscription cleanup failed",e?.code||e?.message));
     return res.json({
       success: true,
       enabled: true,
@@ -8405,12 +8421,41 @@ function customerAnnouncementAllowed(account = {}, announcement = {}) {
   return true;
 }
 
+async function readActiveCustomerPushSubscriptions(customerId,accountData=null){
+  const accountRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId);
+  const accountDoc=accountData?null:await accountRef.get();
+  if(accountDoc&&!accountDoc.exists)return {empty:true,docs:[]};
+  const a=accountData||accountDoc.data()||{};
+  if(String(a.status||'active')!=='active')return {empty:true,docs:[]};
+  return accountRef.collection(CUSTOMER_PUSH_SUBCOLLECTION).where('enabled','==',true).where('passwordVersion','==',Number(a.passwordVersion||1)).get();
+}
+// Use a transaction and compare the exact observed binding before cleanup, so a delayed 410 cannot remove a new subscription.
+async function removeStaleCustomerPushSubscription(customerId,observed,reason){
+  const accountRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId),ownerRef=db.collection('customerPushEndpointOwners').doc(observed.id);
+  return db.runTransaction(async tx=>{
+    const [sub,account,owner]=await Promise.all([tx.get(observed.ref),tx.get(accountRef),tx.get(ownerRef)]);
+    if(!sub.exists)return false;
+    const old=observed.data()||{},cur=sub.data()||{},a=account.data()||{},e=owner.data()||{};
+    if(old.bindingId!==cur.bindingId||Number(old.updatedAtMs||0)!==Number(cur.updatedAtMs||0)||JSON.stringify(old.subscription||null)!==JSON.stringify(cur.subscription||null))return false;
+    const valid=account.exists&&String(a.status||'active')==='active'&&cur.enabled===true&&owner.exists&&e.customerId===customerId&&Number(e.passwordVersion)===Number(a.passwordVersion||1)&&Number(cur.passwordVersion)===Number(a.passwordVersion||1)&&String(e.bindingId||'')===String(cur.bindingId||'');
+    if(reason==='stale'&&valid)return false;
+    tx.delete(observed.ref);
+    if(owner.exists&&e.customerId===customerId&&Number(e.passwordVersion)===Number(cur.passwordVersion)&&String(e.bindingId||'')===String(cur.bindingId||''))tx.delete(ownerRef);
+    return true;
+  });
+}
+async function cleanupCustomerPushSubscriptions(customerId){
+  const ref=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId).collection(CUSTOMER_PUSH_SUBCOLLECTION);
+  // bounded best-effort cleanup on subscription registration; older rows never block active-version query.
+  const snapshot=await ref.limit(50).get();
+  await Promise.allSettled(snapshot.docs.map(d=>removeStaleCustomerPushSubscription(customerId,d,'stale')));
+}
 async function customerPushSubscriptionAllowed(customerId,doc){
-  const data=doc.data()||{};if(data.enabled===false)return false;
+  const data=doc.data()||{};if(data.enabled!==true)return false;
   const [account,endpoint]=await Promise.all([db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(customerId).get(),db.collection('customerPushEndpointOwners').doc(doc.id).get()]);
   const a=account.data()||{},e=endpoint.data()||{};
   // Legacy subscriptions must be rebound to the current authenticated device before receiving notifications.
-  return account.exists&&String(a.status||'active')==='active'&&endpoint.exists&&e.customerId===customerId&&Number(e.passwordVersion)===Number(a.passwordVersion||1)&&Number(data.passwordVersion)===Number(a.passwordVersion||1);
+  return account.exists&&String(a.status||'active')==='active'&&endpoint.exists&&e.customerId===customerId&&Number(e.passwordVersion)===Number(a.passwordVersion||1)&&Number(data.passwordVersion)===Number(a.passwordVersion||1)&&String(e.bindingId||'')===String(data.bindingId||'');
 }
 async function sendCustomerInboxWebPush(customerId, notification = {}) {
   try {
@@ -8426,7 +8471,7 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
     const account = accountDoc.data() || {};
     if (String(account.status || 'active') !== 'active') return { sent:0, removed:0, skipped:true };
 
-    const snapshot = await customerRef.collection(CUSTOMER_PUSH_SUBCOLLECTION).limit(20).get();
+    const snapshot = await readActiveCustomerPushSubscriptions(safeCustomerId,account);
     if (snapshot.empty) return { sent:0, removed:0 };
 
     const orderId = cleanText(notification.orderId || notification.metadata?.orderId || '', 80).toUpperCase();
@@ -8452,32 +8497,30 @@ async function sendCustomerInboxWebPush(customerId, notification = {}) {
     let removed = 0;
     await Promise.allSettled(snapshot.docs.map(async doc => {
       const data = doc.data() || {};
-      if (!await customerPushSubscriptionAllowed(safeCustomerId,doc)) return;
+      if (!await customerPushSubscriptionAllowed(safeCustomerId,doc)) {await removeStaleCustomerPushSubscription(safeCustomerId,doc,"stale").catch(()=>{});return;}
       const subscription = normalizeCustomerPushSubscription(data.subscription || data);
       if (!subscription) {
-        await doc.ref.delete().catch(() => {});
-        removed += 1;
+        if(await removeStaleCustomerPushSubscription(safeCustomerId,doc,"invalid").catch(()=>false))removed += 1;
         return;
       }
       try {
         await webpush.sendNotification(subscription, payload, { TTL:60 * 60 * 6, urgency:'high' });
         sent += 1;
-        await doc.ref.set({
+        await doc.ref.update({
           lastSentAtMs:Date.now(),
           lastNotificationId:notificationId,
           lastError:'',
-        }, { merge:true }).catch(() => {});
+        }).catch(() => {});
       } catch (error) {
         const statusCode = Number(error?.statusCode || error?.status || 0);
         if ([404,410].includes(statusCode)) {
-          await doc.ref.delete().catch(() => {});
-          removed += 1;
+          if(await removeStaleCustomerPushSubscription(safeCustomerId,doc,"expired").catch(()=>false))removed += 1;
           return;
         }
-        await doc.ref.set({
+        await doc.ref.update({
           lastError:cleanText(error?.message || 'push_failed', 300),
           lastErrorAtMs:Date.now(),
-        }, { merge:true }).catch(() => {});
+        }).catch(() => {});
         throw error;
       }
     }));
@@ -31101,7 +31144,13 @@ function lifecycleRecoveredOrder(order){
   const total=getOrderCustomerPayableTotal(order);
   return {success:true,duplicateRecovered:true,orderId:order.id,order:sanitizeCustomerOrderForApi(order),total,customerPayableTotal:total,serviceSubtotal:Number(order.serviceSubtotal||0),advancePayment:Number(order.advancePayment||0),paymentMethod:order.paymentMethod||'',paymentOptions:{cash:getPaymentInfo('cash',total)},message:'已找回原訂單。'};
 }
-async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null) {
+async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null, auth=null, requestFingerprint=null) {
+  for(let attempt=0;attempt<5;attempt++){
+    try{return await saveCustomerOrderWithQuoteLockAttempt(order,quoteRef,operation,auth,requestFingerprint);}
+    catch(error){if(error.code!=='ORDER_ID_COLLISION'||attempt===4)throw error;order.id=generateOrderId();}
+  }
+}
+async function saveCustomerOrderWithQuoteLockAttempt(order, quoteRef, operation=null, auth=null, requestFingerprint=null) {
   if (!order?.id || !quoteRef) {
     const error = new Error('正式報價或訂單資料不存在，請重新估價。');
     error.code = 'QUOTE_REQUIRED';
@@ -31114,6 +31163,7 @@ async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null) {
   const nowMs = Date.now();
 
   const committed = await db.runTransaction(async transaction => {
+    await assertCustomerWriteSession(transaction,auth);
     if(operation){
       const prior=await transaction.get(operation.ref);
       if(prior.exists){
@@ -31125,6 +31175,12 @@ async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null) {
         return {order:{...original.data(),id:original.id},recovered:true};
       }
     }
+    const existingOrder=await transaction.get(orderRef);
+    if(existingOrder.exists)throw lifecycleConflict('ORDER_ID_COLLISION','訂單編號碰撞，尚未建立訂單。');
+    // C29: separate operation keys for the same exact task may race across tabs. A short server-side gate is not a permanent ban on identical tasks.
+    const duplicateHash=operation?.hash||requestFingerprint;
+    const duplicateRef=duplicateHash?db.collection('customerCheckoutRecent').doc(crypto.createHash('sha256').update(JSON.stringify([auth.customerId,duplicateHash])).digest('hex')):null;
+    if(duplicateRef){const recent=await transaction.get(duplicateRef),r=recent.data()||{};if(recent.exists&&Number(r.expiresAtMs)>Date.now())throw lifecycleConflict('ORDER_DUPLICATE_RECENT','相同內容的任務剛剛已建立（'+String(r.orderId||'')+'），請先查看我的訂單；若確實需要另一張，15 秒後可重新送出。');}
     const quoteSnap = await transaction.get(quoteRef);
     if (!quoteSnap.exists) {
       const error = new Error('找不到正式報價，請重新估價。');
@@ -31198,7 +31254,8 @@ async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null) {
       conflict.statusCode=409;
       throw conflict;
     }
-    transaction.set(orderRef, savedOrder, { merge: true });
+    transaction.create(orderRef, savedOrder);
+    if(duplicateRef)transaction.set(duplicateRef,{customerId:auth.customerId,orderId,expiresAtMs:Date.now()+15000,expiresAt:new Date(Date.now()+15000),createdAtMs:nowMs});
     transaction.set(quoteRef, {
       status: 'used',
       usedAtMs: nowMs,
@@ -31272,7 +31329,7 @@ const orders = {};
 const userSessions = {};
 const distanceCache = new Map();
 const dispatchStartInFlight = new Set();
-let orderCounter = 1;
+// HF4.9.2: no process-local order counter.
 
 function startOrderDispatchInBackground(order) {
   const orderId =
@@ -31375,7 +31432,7 @@ async function saveOrder(order) {
   const committed=await db.runTransaction(async tx=>{
     const doc=await tx.get(ref);
     if(!doc.exists){if(base)throw lifecycleConflict('ORDER_CHANGED','訂單已不存在。');tx.create(ref,order);return order;}
-    if(!base)throw lifecycleConflict('ORDER_CHANGED','訂單已存在，請重新讀取後操作。');
+    if(!base)throw lifecycleConflict('ORDER_ID_COLLISION','訂單編號已存在，尚未寫入。');
     const fresh=doc.data()||{},patch={};
     for(const key of ['status','riderId','riderPhone','riderLineUserId','postPickupCancellationRequested','statusUpdatedAtMs'])if(legacyOrderComparable(fresh[key])!==legacyOrderComparable(base[key]))throw lifecycleConflict('ORDER_CHANGED','訂單狀態已更新，請重新操作。');
     for(const [key,val] of Object.entries(order)){
@@ -31644,7 +31701,7 @@ function generateOrderId() {
   const hh = String(now.getHours()).padStart(2, '0');
   const mi = String(now.getMinutes()).padStart(2, '0');
   const ss = String(now.getSeconds()).padStart(2, '0');
-  const no = String(orderCounter++).padStart(3, '0');
+  const no = String(crypto.randomInt(0, 1000000000000)).padStart(12, '0');
   return `UB${yyyy}${mm}${dd}${hh}${mi}${ss}${no}`;
 }
 
@@ -32672,7 +32729,7 @@ async function sendCustomerWebPush(order = {}, messages = []) {
     .doc(customerId)
     .collection(CUSTOMER_PUSH_SUBCOLLECTION);
 
-  const snapshot = await collectionRef.limit(20).get();
+  const snapshot = await readActiveCustomerPushSubscriptions(customerId);
   if (snapshot.empty) return { sent: 0 };
 
   const payload = JSON.stringify({...getCustomerWebPushCopy(order,messages),body:'你的 UBee 任務有新的進度，請開啟用戶端查看。'});
@@ -32682,15 +32739,14 @@ async function sendCustomerWebPush(order = {}, messages = []) {
   await Promise.allSettled(
     snapshot.docs.map(async doc => {
       const data = doc.data() || {};
-      if (!await customerPushSubscriptionAllowed(customerId,doc)) return;
+      if (!await customerPushSubscriptionAllowed(customerId,doc)) {await removeStaleCustomerPushSubscription(customerId,doc,"stale").catch(()=>{});return;}
 
       const subscription = normalizeCustomerPushSubscription(
         data.subscription || data
       );
 
       if (!subscription) {
-        await doc.ref.delete().catch(() => {});
-        removed += 1;
+        if(await removeStaleCustomerPushSubscription(customerId,doc,"invalid").catch(()=>false))removed += 1;
         return;
       }
 
@@ -32702,30 +32758,27 @@ async function sendCustomerWebPush(order = {}, messages = []) {
 
         sent += 1;
 
-        await doc.ref.set(
+        await doc.ref.update(
           {
             lastSentAtMs: Date.now(),
             lastOrderId: String(order.id || ''),
             lastOrderStatus: String(order.status || ''),
             lastError: '',
-          },
-          { merge: true }
+          }
         ).catch(() => {});
       } catch (error) {
         const statusCode = Number(error?.statusCode || 0);
 
         if (statusCode === 404 || statusCode === 410) {
-          await doc.ref.delete().catch(() => {});
-          removed += 1;
+          if(await removeStaleCustomerPushSubscription(customerId,doc,"expired").catch(()=>false))removed += 1;
           return;
         }
 
-        await doc.ref.set(
+        await doc.ref.update(
           {
             lastError: cleanText(error?.message || 'push_failed', 300),
             lastErrorAtMs: Date.now(),
-          },
-          { merge: true }
+          }
         ).catch(() => {});
 
         throw error;
@@ -34700,29 +34753,24 @@ function createETAFlex(order) {
 }
 
 function createRiderControlFlex(order) {
-  const footerButtons = [];
+  const footerButtons = [createUriButton('開啟小U騎士端', RIDER_WEB_URL)];
 
   if (order.status === 'accepted') {
     footerButtons.push(createUriButton('撥打取件電話', buildTelUrl(order.pickupPhone), 'secondary'));
-    footerButtons.push(createActionButton('已抵達取件地點', `arrivedPickup=${order.id}`));
-    footerButtons.push(createActionButton('已取件完成', `pickedUp=${order.id}`));
   }
 
   if (order.status === 'arrived_pickup') {
     footerButtons.push(createUriButton('撥打取件電話', buildTelUrl(order.pickupPhone), 'secondary'));
     footerButtons.push(createActionButton(`申請等候費 $${PRICING.waitingFee}`, `requestWaitingFee=${order.id}`));
-    footerButtons.push(createActionButton('已取件完成', `pickedUp=${order.id}`));
   }
 
   if (order.status === 'picked_up') {
     footerButtons.push(createUriButton('導航到送達地點', buildGoogleMapDirectionsUrl(order.dropoffAddress)));
     footerButtons.push(createUriButton('撥打送達電話', buildTelUrl(order.dropoffPhone), 'secondary'));
-    footerButtons.push(createActionButton('已抵達送達地點', `arrivedDropoff=${order.id}`));
   }
 
   if (order.status === 'arrived_dropoff') {
     footerButtons.push(createUriButton('撥打送達電話', buildTelUrl(order.dropoffPhone), 'secondary'));
-    footerButtons.push(createActionButton('已完成', `completed=${order.id}`));
   }
 
   return createFlexMessage('騎士任務操作', createBubble(
@@ -37624,14 +37672,16 @@ app.post('/api/merchant/order', async (req, res) => {
       completedAt: null,
     };
 
-    await saveOrder(order);
+    for(let attempt=0;attempt<5;attempt++){
+      try{await saveOrder(order);break;}catch(error){if(error.code!=='ORDER_ID_COLLISION'||attempt===4)throw error;order.id=generateOrderId();}
+    }
 
     // 店家配送單只進入騎士派單流程，不推送到 LINE_ADMIN_GROUP_ID（審核／管理群組）。
     // 審核群組僅保留小U、店家合作申請等真正需要人工審核的通知。
 
     return res.json({
       success: true,
-      orderId: id,
+      orderId: order.id,
       order,
       message: '店家配送單已建立，系統已放入騎士端待接任務。'
     });
@@ -39014,7 +39064,7 @@ async function createMerchantOrderV3({
     goodsAmount,
   });
 
-  const orderId = generateOrderId();
+  let orderId = generateOrderId();
   const nowMs = Date.now();
   const now = admin.firestore.FieldValue.serverTimestamp();
 
@@ -39296,9 +39346,10 @@ async function createMerchantOrderV3({
         : null,
   };
 
-  await db.collection('orders').doc(orderId).set(order, {
-    merge: true,
-  });
+  for(let attempt=0;attempt<5;attempt++){
+    try{await db.collection('orders').doc(orderId).create(order);break;}
+    catch(error){if(![6,'6','already-exists','ALREADY_EXISTS'].includes(error?.code)||attempt===4)throw error;orderId=generateOrderId();order.id=orderId;order.orderNo=orderId;}
+  }
 
   // 店家新單建立後立即啟動既有分段派單核心。
   // 只保留「新單」通知；不會把重新轉派通知送到辦公室或騎士審核群。
@@ -40262,6 +40313,7 @@ app.post('/api/customer/order-operations/:key/abandon',requireCustomerAuth,async
     if(!/^[a-zA-Z0-9_-]{20,80}$/.test(key))return res.status(400).json({success:false,code:'ORDER_OPERATION_KEY_INVALID',message:'操作識別碼不正確。'});
     const ref=lifecycleOperationRef(customerId,key);
     const result=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
       const doc=await tx.get(ref),op=doc.data()||{};
       if(!doc.exists){tx.create(ref,{customerId,operationStatus:'abandoned',createdAtMs:Date.now()});return {abandoned:true};}
       if(op.customerId!==customerId)throw lifecycleConflict('ORDER_OPERATION_CONFLICT','操作歸屬不一致。');
@@ -41156,7 +41208,7 @@ const customerPayableTotal = serviceSubtotal + advancePayment;
     }
 
     // 訂單與 Quote 在同一 transaction 內提交：成功就兩者一起成功，失敗就兩者都不寫入。
-    const committed=await saveCustomerOrderWithQuoteLock(order, quoteValidation.ref,operation);
+    const committed=await saveCustomerOrderWithQuoteLock(order, quoteValidation.ref,operation,req.customerAuth,lifecycleRequestHash(req.body));
     if(committed.recovered)return res.json(lifecycleRecoveredOrder(committed.order));
 
     // 已註冊正式小U使用客戶端下單時，自動通知「可下單、不可自接」。
@@ -41188,7 +41240,7 @@ const customerPayableTotal = serviceSubtotal + advancePayment;
 
     res.json({
       success: true,
-      orderId: id,
+      orderId: order.id,
       order,
       paymentMethod: '',
       paymentMethodLabel: '尚未選擇',
@@ -41223,6 +41275,7 @@ app.post('/api/orders/:orderId/payment-method', requireCustomerAuth, async (req,
     if(String(req.body?.paymentMethod||'').trim().toLowerCase()!=='cash')return res.status(400).json({success:false,error:'街口支付目前尚未開放，請改用現金單。'});
     const ref=db.collection('orders').doc(orderId);
     const result=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
       const doc=await tx.get(ref);
       if(!doc.exists)throw customerAuthError('找不到此訂單',404,'ORDER_NOT_FOUND');
       const order={...doc.data(),id:doc.id};
@@ -45050,6 +45103,7 @@ app.post('/cancel-order', requireCustomerAuth, async (req,res)=>{
     let recoveredCancellation=null;
 
     await db.runTransaction(async transaction=>{
+      await assertCustomerWriteSession(transaction,req.customerAuth);
       cancelledOrder=null;promotedOrder=null;promotedOrderId='';affectedRiderDocId='';postPickupRequestResult=null;recoveredCancellation=null;
       const orderDoc=await transaction.get(orderRef);
 
@@ -45493,6 +45547,7 @@ app.post('/cancel-order', requireCustomerAuth, async (req,res)=>{
     });
 
   }catch(error){
+    if(error?.statusCode===401)return res.status(401).json({success:false,code:error.code,message:error.message});
     const code=String(error?.message||'');
     const map={
       ORDER_NOT_FOUND:[404,'訂單不存在。'],
@@ -45529,6 +45584,7 @@ app.post('/api/customer/orders/:orderId/cancellation-payment-report', requireCus
     let alreadyReported=false;
     let alreadyVerified=false;
     await db.runTransaction(async transaction=>{
+      await assertCustomerWriteSession(transaction,req.customerAuth);
       const doc=await transaction.get(ref);
       if (!doc.exists) throw new Error('ORDER_NOT_FOUND');
       const order={id:doc.id,...doc.data()};
@@ -45558,6 +45614,7 @@ app.post('/api/customer/orders/:orderId/cancellation-payment-report', requireCus
     if(alreadyVerified)return res.json({success:true,reported:true,verified:true,message:'此筆取消費已核對完成。'});
     return res.json({success:true,reported:true,verified:false,message:'已收到付款回報，仍須由平台核對街口支付交易，尚不代表付款成功。'});
   }catch(error){
+    if(error?.statusCode===401)return res.status(401).json({success:false,code:error.code,message:error.message});
     const code=String(error?.message||'');
     const statuses={ORDER_NOT_FOUND:404,NOT_ORDER_OWNER:403,NO_CANCEL_PAYMENT:409,ALREADY_VERIFIED:409};
     return res.status(statuses[code]||500).json({success:false,code,message:code==='ALREADY_VERIFIED'?'此筆取消費已核對完成。':code==='NOT_ORDER_OWNER'?'無權操作此訂單。':code==='NO_CANCEL_PAYMENT'?'這張訂單沒有待回報取消費。':code==='ORDER_NOT_FOUND'?'訂單不存在。':'回報失敗，請稍後再試。'});
@@ -45984,17 +46041,7 @@ UBee 跑腿辦公室將會再依照您的需求，
     );
     if (!ok) return null;
 
-    await updateOrderStatus(order, 'arrived_pickup', { arrivedPickupAt: Date.now() });
-
-    await notifyCustomer(
-      order,
-      createTextMessage(`🟠 UBee 騎士已抵達取件地點\n\n訂單編號：${order.id}`)
-    );
-
-    return replyMessages(event.replyToken, [
-      createTextMessage(`✅ 已回報抵達取件地點：${order.id}`),
-      createRiderControlFlex(order),
-    ]);
+    return replyText(event.replyToken, `此任務操作已整合至正式小U騎士端，請開啟騎士端完成配送狀態及必要資料確認：\n${RIDER_WEB_URL}`);
   }
 
   if (data.startsWith('pickedUp=')) {
@@ -46013,17 +46060,7 @@ UBee 跑腿辦公室將會再依照您的需求，
     );
     if (!ok) return null;
 
-    await updateOrderStatus(order, 'picked_up', { pickedUpAt: Date.now() });
-
-    await notifyCustomer(
-      order,
-      createTextMessage(`🔵 UBee 跑腿騎士已完成取件\n\n訂單編號：${order.id}\n正在前往送達地點。`)
-    );
-
-    return replyMessages(event.replyToken, [
-      createTextMessage(`✅ 已回報已取件：${order.id}`),
-      createRiderControlFlex(order),
-    ]);
+    return replyText(event.replyToken, `此任務操作已整合至正式小U騎士端，請開啟騎士端完成配送狀態及必要資料確認：\n${RIDER_WEB_URL}`);
   }
 
   if (data.startsWith('arrivedDropoff=')) {
@@ -46042,17 +46079,7 @@ UBee 跑腿辦公室將會再依照您的需求，
     );
     if (!ok) return null;
 
-    await updateOrderStatus(order, 'arrived_dropoff', { arrivedDropoffAt: Date.now() });
-
-    await notifyCustomer(
-      order,
-      createTextMessage(`🟣 UBee 跑腿騎士已抵達送達地點\n\n訂單編號：${order.id}`)
-    );
-
-    return replyMessages(event.replyToken, [
-      createTextMessage(`✅ 已回報抵達送達地點：${order.id}`),
-      createRiderControlFlex(order),
-    ]);
+    return replyText(event.replyToken, `此任務操作已整合至正式小U騎士端，請開啟騎士端完成配送狀態及必要資料確認：\n${RIDER_WEB_URL}`);
   }
 
   if (data.startsWith('completed=')) {
@@ -46071,39 +46098,7 @@ UBee 跑腿辦公室將會再依照您的需求，
     );
     if (!ok) return null;
 
-    await updateOrderStatus(order, 'completed', {
-  completedAt: admin.firestore.FieldValue.serverTimestamp(),
-  'statusTimes.completed': admin.firestore.FieldValue.serverTimestamp(),
-});
-
-    await notifyCustomer(
-      order,
-      createTextMessage(`✅ UBee 跑腿任務已完成\n\n訂單編號：${order.id}\n感謝你使用 UBee 跑腿。`)
-    );
-    
-    const riderSnap = await db.collection(RIDER_V2_COLLECTIONS.riders)
-  .where('lineUserId', '==', userId)
-  .limit(1)
-  .get();
-
-if (!riderSnap.empty) {
-  await riderSnap.docs[0].ref.set({
-    busy: false,
-    currentOrderId: '',
-    lastActive: Date.now(),
-    updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-  }, { merge: true });
-}
-
-    // 舊 LINE 控制流程同樣遵守：店家派單完成後不推送騎士審核／完成群組。
-    if (LINE_FINISH_GROUP_ID && !isMerchantOrderRecord(order)) {
-      await pushToGroup(
-        LINE_FINISH_GROUP_ID,
-        createFinanceFlex(order)
-      );
-    }
-
-    return replyText(event.replyToken, `✅ 已完成訂單：${order.id}`);
+    return replyText(event.replyToken, `此任務操作已整合至正式小U騎士端，請開啟騎士端完成配送狀態及必要資料確認：\n${RIDER_WEB_URL}`);
   }
 
   if (
@@ -51636,6 +51631,7 @@ app.post('/api/customer/orders/:orderId/rider-rating', requireCustomerAuth, asyn
     let riderAggregate = null;
 
     await db.runTransaction(async transaction => {
+      await assertCustomerWriteSession(transaction,req.customerAuth);
       const [orderDoc, ratingDoc, riderDoc] = await Promise.all([
         transaction.get(orderRef),
         transaction.get(ratingRef),
@@ -51748,6 +51744,7 @@ app.post('/api/customer/orders/:orderId/rider-rating', requireCustomerAuth, asyn
       },
     });
   } catch (error) {
+    if(error?.statusCode===401)return res.status(401).json({success:false,code:error.code,message:error.message});
     const code = String(error?.message || error || '');
     if (code === 'RATING_ALREADY_SUBMITTED') {
       return res.status(409).json({ success:false, code, error:'這筆任務已經評價過了。' });
@@ -52243,8 +52240,18 @@ async function runCustomerCashDispatchJob(orderId){
   try{
     const doc=await orderRef.get(),o={...doc.data(),id:orderId};
     if(!doc.exists||o.status!==job.expectedStatus||o.postPickupCancellationRequested===true){await checkpoint({},true);return;}
+    let dispatchError=null;
+    try{
     if(o.status==='pending_schedule'){
-      if(!job.dispatchDone){const result=await sendNewOrderPushToRiders(o,null,{allowOffline:true,scheduled:true});if(!result?.success)throw Error('SCHEDULE_PUSH_RETRY');if(!await checkpoint({dispatchDone:true}))return;}
+      if(!job.dispatchDone){
+        const freshSchedule=await orderRef.get();
+        if(!freshSchedule.exists||freshSchedule.data().status!==job.expectedStatus||freshSchedule.data().postPickupCancellationRequested===true){await checkpoint({},true);return;}
+        const already=Array.isArray(job.notifiedRiderDocIds)?job.notifiedRiderDocIds:[];
+        const result=await sendNewOrderPushToRiders({...freshSchedule.data(),id:orderId},null,{allowOffline:true,scheduled:true,excludedRiderDocIds:already});
+        const notified=[...new Set([...already,...(result?.notifiedRiderDocIds||[])])];
+        if(!await checkpoint({notifiedRiderDocIds:notified,dispatchDone:result?.success===true}))return;
+        if(!result?.success)throw Error(result?.error||'SCHEDULE_PUSH_RETRY');
+      }
     }else if(!job.dispatchDone||job.notificationDone){
       // Persist cycle before sending; resume the same cycle if a process dies. Never reset a cycle started by another dispatch path.
       const cycle=await db.runTransaction(async tx=>{
@@ -52264,16 +52271,20 @@ async function runCustomerCashDispatchJob(orderId){
       const marked=await db.runTransaction(async tx=>{const [jd,od]=await Promise.all([tx.get(jobRef),tx.get(orderRef)]);if(!jd.exists||jd.data().lease!==lease||!od.exists||od.data().status!=='pending_dispatch'||od.data().dispatchPushCycleId!==cycle)return false;tx.update(orderRef,{pushSentAt:admin.firestore.FieldValue.serverTimestamp()});tx.update(jobRef,{dispatchDone:true});return true;});
       if(!marked){await checkpoint({},true);return;}
     }
+    }catch(error){dispatchError=error;}
     const fresh=await orderRef.get(),latest={...fresh.data(),id:orderId};
     if(!fresh.exists||latest.status!==job.expectedStatus||latest.postPickupCancellationRequested===true){await checkpoint({},true);return;}
+    let notificationError=null;
     if(!job.notificationDone){
-      const total=getOrderCustomerPayableTotal(latest),scheduled=latest.status==='pending_schedule';
+      try{const total=getOrderCustomerPayableTotal(latest),scheduled=latest.status==='pending_schedule';
       await notifyCustomer(latest,createTextMessage(scheduled?`📅 UBee 預約需求已建立\n預約時間：${latest.scheduleLabel||'-'}\n預計收取 NT$${total}。`:`你已選擇付款方式：現金付款\n預計收取 NT$${total}。`),'cash-confirm-'+orderId);
-      if(!await checkpoint({notificationDone:true}))return;
+      if(!await checkpoint({notificationDone:true}))return;}catch(error){notificationError=error;}
     }
+    if(dispatchError)throw dispatchError;
+    if(notificationError)throw notificationError;
     if(latest.status==='pending_dispatch')await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+DISPATCH_PUSH_RESTART_DELAY_MS,attempts:0});
     else await checkpoint({},true);
-  }catch(error){await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+Math.min(300000,5000*2**Math.min(6,Number(job.attempts||0))),lastError:String(error?.code||'DISPATCH_RETRY').slice(0,80)});throw error;}
+  }catch(error){await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+Math.min(300000,5000*2**Math.min(6,Number(job.attempts||0))),lastError:String(error?.code||error?.message||'DISPATCH_RETRY').slice(0,80)});throw error;}
 }
 async function scanCustomerCashDispatchJobs(){
   if(customerCashDispatchScanBusy)return;customerCashDispatchScanBusy=true;
