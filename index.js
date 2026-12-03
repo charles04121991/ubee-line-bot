@@ -1,6 +1,6 @@
-// UBee Customer V1.7.0 RC6.3 HF4.9.2 — Customer Production Integrity RC3 (TEST CANDIDATE)
+// UBee Customer V1.7.0 RC6.3 HF4.9.3 — Customer Runtime Stability HF1 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-2-production-integrity-rc3-test';
+const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-3-runtime-stability-hf1-test';
 // UBee Order Lifecycle RC1 Stage 3 — TEST ONLY; operational handover, no new finance authority.
 // UBee Order Lifecycle Reliability RC1 — Stage 1 TEST CANDIDATE; no deployment.
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
@@ -8458,77 +8458,64 @@ async function customerPushSubscriptionAllowed(customerId,doc){
   return account.exists&&String(a.status||'active')==='active'&&endpoint.exists&&e.customerId===customerId&&Number(e.passwordVersion)===Number(a.passwordVersion||1)&&Number(data.passwordVersion)===Number(a.passwordVersion||1)&&String(e.bindingId||'')===String(data.bindingId||'');
 }
 async function sendCustomerInboxWebPush(customerId, notification = {}) {
-  try {
-    const safeCustomerId = String(customerId || '').trim();
-    const notificationId = cleanText(notification.notificationId || notification.id || '', 80);
-    if (!isValidCustomerUserId(safeCustomerId) || !notificationId || !WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
-      return { sent:0, removed:0, skipped:true };
+  return runCustomerPushJob(customerPushJobRef(customerId,notification.notificationId||notification.id));
+}
+function customerPushJobRef(customerId,notificationId){
+  return db.collection('customerPushDeliveryJobs').doc(crypto.createHash('sha256').update(customerId+':'+notificationId).digest('hex'));
+}
+function buildCustomerInboxPushPayload(notification){
+  const notificationId=notification.notificationId||notification.id,orderId=notification.orderId||'';
+  const deepLink=orderId&&notification.actionType==='order'?`/order.html?orderId=${encodeURIComponent(orderId)}&source=notification`:`/order.html?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`;
+  return {title:notification.title||'UBee 跑腿',body:'你有一則新的 UBee 通知，請開啟用戶端查看。',type:'UBEE_CUSTOMER_INBOX',category:notification.category||'系統公告',notificationId,orderId,tag:`ubee-customer-inbox-${notificationId}`,url:deepLink,deepLink,icon:'/ubee-customer-icon-192.png',badge:'/ubee-customer-icon-192.png'};
+}
+function enqueueCustomerPush(tx,customerId,notificationId,account,payload,ttlSeconds){
+  const now=Date.now();
+  tx.create(customerPushJobRef(customerId,notificationId),{customerId,notificationId,passwordVersion:Number(account.passwordVersion||1),payload,createdAtMs:now,expiresAtMs:now+ttlSeconds*1000,nextAttemptMs:now,leaseUntilMs:0,attempts:0,targets:null,done:[]});
+}
+// C32: at-least-once delivery; never retry a confirmed binding, never redirect a queued event to a new credential version.
+async function recordCustomerPushDelivery(doc,target,patch){
+  try{await db.runTransaction(async tx=>{const current=await tx.get(doc.ref);if(current.exists&&String(current.data()?.bindingId||'')===target.bindingId)tx.update(doc.ref,patch);});}catch(_){/* diagnostics must never cause retransmission */}
+}
+async function runCustomerPushJob(jobRef){
+  const lease=crypto.randomBytes(16).toString('hex');
+  const job=await db.runTransaction(async tx=>{const doc=await tx.get(jobRef);if(!doc.exists)return null;const j=doc.data(),now=Date.now();if(j.expiresAtMs<=now){tx.delete(jobRef);return null;}if(j.nextAttemptMs>now||j.leaseUntilMs>now)return null;tx.update(jobRef,{lease,leaseUntilMs:now+120000,nextAttemptMs:now+120000,attempts:Number(j.attempts||0)+1});return j;});
+  if(!job)return {sent:0,removed:0,skipped:true};
+  async function checkpoint(patch,finish=false){return db.runTransaction(async tx=>{const d=await tx.get(jobRef);if(!d.exists||d.data().lease!==lease)return false;if(finish)tx.delete(jobRef);else tx.update(jobRef,patch);return true;});}
+  let sent=0,removed=0,failed=0,permanentFailures=0;
+  try{
+    if(!WEB_PUSH_PUBLIC_KEY||!WEB_PUSH_PRIVATE_KEY)throw Error('CUSTOMER_PUSH_NOT_CONFIGURED');
+    const accountRef=db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(job.customerId),accountDoc=await accountRef.get(),account=accountDoc.data()||{};
+    if(!accountDoc.exists||String(account.status||'active')!=='active'||Number(account.passwordVersion||1)!==job.passwordVersion){await checkpoint({},true);return {sent,removed,skipped:true};}
+    if(job.payload.type==='UBEE_CUSTOMER_INBOX'&&/優惠|活動/.test(String(job.payload.category||''))&&account.preferences?.marketingNotifications!==true){await checkpoint({},true);return {sent,removed,skipped:true};}
+    const snapshot=await readActiveCustomerPushSubscriptions(job.customerId,account);
+    const targets=job.targets||snapshot.docs.map(d=>({id:d.id,bindingId:String(d.data()?.bindingId||'')}));
+    if(!job.targets&&!await checkpoint({targets}))return {sent,removed,skipped:true};
+    const done=new Set(job.done||[]),byId=new Map(snapshot.docs.map(d=>[d.id,d]));
+    const pending=targets.filter(x=>!done.has(x.id));
+    // Bounded concurrency. Persist checkpoints after each batch; expiry caps stale notification retries.
+    for(let i=0;i<pending.length;i+=10){
+      if(Date.now()>=job.expiresAtMs)break;
+      if(!await checkpoint({leaseUntilMs:Date.now()+120000,nextAttemptMs:Date.now()+120000}))return {sent,removed,failed:true};
+      const results=await Promise.allSettled(pending.slice(i,i+10).map(async target=>{
+        const doc=byId.get(target.id);if(!doc||String(doc.data()?.bindingId||'')!==target.bindingId)return target.id;
+        if(!await customerPushSubscriptionAllowed(job.customerId,doc)){await removeStaleCustomerPushSubscription(job.customerId,doc,'stale').catch(()=>false);return target.id;}
+        const sub=normalizeCustomerPushSubscription(doc.data().subscription||doc.data());
+        if(!sub){if(await removeStaleCustomerPushSubscription(job.customerId,doc,'invalid').catch(()=>false))removed++;return target.id;}
+        try{await webpush.sendNotification(sub,JSON.stringify(job.payload),{TTL:Math.max(1,Math.ceil((job.expiresAtMs-Date.now())/1000)),urgency:'high',timeout:10000});sent++;const diag={lastSentAtMs:Date.now(),lastError:''};if(job.payload.type==='UBEE_CUSTOMER_INBOX')diag.lastNotificationId=job.notificationId;else{diag.lastOrderId=String(job.payload.orderId||'');diag.lastOrderStatus=String(job.payload.status||'');}await recordCustomerPushDelivery(doc,target,diag);return target.id;}
+        catch(error){const status=Number(error?.statusCode||error?.status||0);if(status===404||status===410){if(await removeStaleCustomerPushSubscription(job.customerId,doc,'expired').catch(()=>false))removed++;return target.id;}await recordCustomerPushDelivery(doc,target,{lastError:status?`HTTP_${status}`:'PUSH_PROVIDER_ERROR',lastErrorAtMs:Date.now()});if(status===400||status===413){permanentFailures++;console.warn('Customer push permanent payload failure',status);return target.id;}throw error;}
+      }));
+      for(const r of results){if(r.status==='fulfilled')done.add(r.value);else failed++;}
+      if(!await checkpoint({done:[...done]}))return {sent,removed,failed:true};
     }
-
-    const customerRef = db.collection(CUSTOMER_AUTH_COLLECTIONS.accounts).doc(safeCustomerId);
-    const accountDoc = await customerRef.get();
-    if (!accountDoc.exists) return { sent:0, removed:0, skipped:true };
-    const account = accountDoc.data() || {};
-    if (String(account.status || 'active') !== 'active') return { sent:0, removed:0, skipped:true };
-
-    const snapshot = await readActiveCustomerPushSubscriptions(safeCustomerId,account);
-    if (snapshot.empty) return { sent:0, removed:0 };
-
-    const orderId = cleanText(notification.orderId || notification.metadata?.orderId || '', 80).toUpperCase();
-    const deepLink = orderId && notification.actionType === 'order'
-      ? `/order.html?orderId=${encodeURIComponent(orderId)}&source=notification`
-      : `/order.html?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`;
-
-    const payload = JSON.stringify({
-      title: notification.title || 'UBee 跑腿',
-      body: '你有一則新的 UBee 通知，請開啟用戶端查看。',
-      type: 'UBEE_CUSTOMER_INBOX',
-      category: notification.category || '系統公告',
-      notificationId,
-      orderId,
-      tag: `ubee-customer-inbox-${notificationId}`,
-      url: deepLink,
-      deepLink,
-      icon: '/ubee-customer-icon-192.png',
-      badge: '/ubee-customer-icon-192.png',
-    });
-
-    let sent = 0;
-    let removed = 0;
-    await Promise.allSettled(snapshot.docs.map(async doc => {
-      const data = doc.data() || {};
-      if (!await customerPushSubscriptionAllowed(safeCustomerId,doc)) {await removeStaleCustomerPushSubscription(safeCustomerId,doc,"stale").catch(()=>{});return;}
-      const subscription = normalizeCustomerPushSubscription(data.subscription || data);
-      if (!subscription) {
-        if(await removeStaleCustomerPushSubscription(safeCustomerId,doc,"invalid").catch(()=>false))removed += 1;
-        return;
-      }
-      try {
-        await webpush.sendNotification(subscription, payload, { TTL:60 * 60 * 6, urgency:'high' });
-        sent += 1;
-        await doc.ref.update({
-          lastSentAtMs:Date.now(),
-          lastNotificationId:notificationId,
-          lastError:'',
-        }).catch(() => {});
-      } catch (error) {
-        const statusCode = Number(error?.statusCode || error?.status || 0);
-        if ([404,410].includes(statusCode)) {
-          if(await removeStaleCustomerPushSubscription(safeCustomerId,doc,"expired").catch(()=>false))removed += 1;
-          return;
-        }
-        await doc.ref.update({
-          lastError:cleanText(error?.message || 'push_failed', 300),
-          lastErrorAtMs:Date.now(),
-        }).catch(() => {});
-        throw error;
-      }
-    }));
-    return { sent, removed };
-  } catch (error) {
-    console.warn('⚠️ Customer Inbox Web Push 發送失敗：', error?.message || error);
-    return { sent:0, removed:0, failed:true };
-  }
+    if(targets.every(x=>done.has(x.id))||Date.now()>=job.expiresAtMs){await checkpoint({},true);return {sent,removed,failed:failed>0||permanentFailures>0,permanentFailures,retryable:0};}
+    throw Error('CUSTOMER_PUSH_RETRY');
+  }catch(error){const now=Date.now();await checkpoint({leaseUntilMs:0,nextAttemptMs:Math.min(job.expiresAtMs,now+Math.min(300000,5000*2**Math.min(6,Number(job.attempts||0)))),lastError:String(error?.code||error?.message||'PUSH_RETRY').slice(0,100)});return {sent,removed,failed:true,retryable:Math.max(1,failed)};}
+}
+let customerPushScanBusy=false;
+async function scanCustomerPushJobs(){
+  if(customerPushScanBusy)return;customerPushScanBusy=true;
+  try{const due=await db.collection('customerPushDeliveryJobs').where('nextAttemptMs','<=',Date.now()).orderBy('nextAttemptMs').limit(20).get();for(let i=0;i<due.docs.length;i+=5)await Promise.allSettled(due.docs.slice(i,i+5).map(d=>runCustomerPushJob(d.ref)));}
+  catch(error){console.warn('Customer push queue scan failed',error?.code||error?.message);}finally{customerPushScanBusy=false;}
 }
 
 async function createCustomerInboxNotification(customerId, payload = {}) {
@@ -8565,15 +8552,14 @@ async function createCustomerInboxNotification(customerId, payload = {}) {
     updatedAtMs:nowMs,
   };
 
-  let created = false;
-  await db.runTransaction(async transaction => {
+  const created = await db.runTransaction(async transaction => {
     const [customerDoc, notificationDoc] = await Promise.all([
       transaction.get(customerRef),
       transaction.get(notificationRef),
     ]);
-    if (!customerDoc.exists || notificationDoc.exists) return;
+    if (!customerDoc.exists || notificationDoc.exists) return false;
     const account = customerDoc.data() || {};
-    if (String(account.status || 'active') !== 'active') return;
+    if (String(account.status || 'active') !== 'active') return false;
     transaction.set(notificationRef, {
       ...notification,
       createdAt:admin.firestore.FieldValue.serverTimestamp(),
@@ -8587,7 +8573,8 @@ async function createCustomerInboxNotification(customerId, payload = {}) {
       updatedAtMs:nowMs,
       updatedAt:admin.firestore.FieldValue.serverTimestamp(),
     }, { merge:true });
-    created = true;
+    if(payload.webPush===true)enqueueCustomerPush(transaction,safeCustomerId,notificationId,account,buildCustomerInboxPushPayload(notification),21600);
+    return true;
   });
 
   let pushResult = { sent:0, removed:0 };
@@ -32714,81 +32701,9 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
   };
 }
 
-async function sendCustomerWebPush(order = {}, messages = []) {
-  if (!WEB_PUSH_PUBLIC_KEY || !WEB_PUSH_PRIVATE_KEY) {
-    return { sent: 0, skipped: true };
-  }
-
-  const customerId = String(order?.userId || order?.customerId || '').trim();
-  if (!isValidCustomerUserId(customerId)) {
-    return { sent: 0, skipped: true };
-  }
-
-  const collectionRef = db
-    .collection(CUSTOMER_AUTH_COLLECTIONS.accounts)
-    .doc(customerId)
-    .collection(CUSTOMER_PUSH_SUBCOLLECTION);
-
-  const snapshot = await readActiveCustomerPushSubscriptions(customerId);
-  if (snapshot.empty) return { sent: 0 };
-
-  const payload = JSON.stringify({...getCustomerWebPushCopy(order,messages),body:'你的 UBee 任務有新的進度，請開啟用戶端查看。'});
-  let sent = 0;
-  let removed = 0;
-
-  await Promise.allSettled(
-    snapshot.docs.map(async doc => {
-      const data = doc.data() || {};
-      if (!await customerPushSubscriptionAllowed(customerId,doc)) {await removeStaleCustomerPushSubscription(customerId,doc,"stale").catch(()=>{});return;}
-
-      const subscription = normalizeCustomerPushSubscription(
-        data.subscription || data
-      );
-
-      if (!subscription) {
-        if(await removeStaleCustomerPushSubscription(customerId,doc,"invalid").catch(()=>false))removed += 1;
-        return;
-      }
-
-      try {
-        await webpush.sendNotification(subscription, payload, {
-          TTL: 60 * 60,
-          urgency: 'high',
-        });
-
-        sent += 1;
-
-        await doc.ref.update(
-          {
-            lastSentAtMs: Date.now(),
-            lastOrderId: String(order.id || ''),
-            lastOrderStatus: String(order.status || ''),
-            lastError: '',
-          }
-        ).catch(() => {});
-      } catch (error) {
-        const statusCode = Number(error?.statusCode || 0);
-
-        if (statusCode === 404 || statusCode === 410) {
-          if(await removeStaleCustomerPushSubscription(customerId,doc,"expired").catch(()=>false))removed += 1;
-          return;
-        }
-
-        await doc.ref.update(
-          {
-            lastError: cleanText(error?.message || 'push_failed', 300),
-            lastErrorAtMs: Date.now(),
-          }
-        ).catch(() => {});
-
-        throw error;
-      }
-    })
-  );
-
-  return { sent, removed };
+async function sendCustomerWebPush(customerId, notificationId) {
+  return runCustomerPushJob(customerPushJobRef(customerId,notificationId));
 }
-
 
 async function notifyCustomer(order, messages, operationId=null) {
   const customerId = String(order?.userId || order?.customerId || '').trim();
@@ -32840,26 +32755,12 @@ async function notifyCustomer(order, messages, operationId=null) {
       updatedAtMs:nowMs,
       updatedAt:admin.firestore.FieldValue.serverTimestamp(),
     }, { merge:true });
+    enqueueCustomerPush(transaction,customerId,inboxRef.id,accountDoc.data()||{},{...pushCopy,body:'你的 UBee 任務有新的進度，請開啟用戶端查看。'},3600);
     return true;
   });
 
-  const pushTask = operationId?inAppTask.then(created=>created?sendCustomerWebPush(order,messages):null):sendCustomerWebPush(order, messages);
-
-  const [inAppResult, pushResult] = await Promise.allSettled([
-    inAppTask,
-    pushTask,
-  ]);
-
-  if (inAppResult.status === 'rejected') {
-    throw inAppResult.reason;
-  }
-
-  if (pushResult.status === 'rejected') {
-    console.warn(
-      '⚠️ UBee 客戶 Web Push 發送失敗（不影響訂單狀態）：',
-      pushResult.reason?.message || pushResult.reason
-    );
-  }
+  const created=await inAppTask;
+  if(created)setImmediate(()=>sendCustomerWebPush(customerId,inboxRef.id).catch(error=>console.warn('Customer push deferred to queue',error?.code||error?.message)));
 
   return true;
 }
@@ -52104,113 +52005,67 @@ function hasCustomerOrderDraftContent(draft = {}) {
   );
 }
 
-app.get('/api/customer/draft', requireCustomerAuth, async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const customerId = req.customerAuth.customerId;
-    const ref = customerOrderDraftDocument(customerId);
-    const doc = await ref.get();
-
-    if (!doc.exists) {
-      return res.json({ success:true, draft:null, revision:0, updatedAtMs:0 });
-    }
-
-    const data = doc.data() || {};
-    const expiresAtMs = Math.max(0, Number(data.expiresAtMs || 0));
-    const updatedAtMs = Math.max(0, Number(data.updatedAtMs || 0));
-    if ((expiresAtMs && expiresAtMs <= Date.now()) || (!expiresAtMs && updatedAtMs && Date.now() - updatedAtMs > CUSTOMER_ORDER_DRAFT_TTL_MS)) {
-      await ref.delete().catch(() => {});
-      return res.json({ success:true, draft:null, revision:0, updatedAtMs:0, expired:true });
-    }
-
-    const draft = normalizeCustomerOrderDraft(data.draft || {});
-    if (!hasCustomerOrderDraftContent(draft)) {
-      await ref.delete().catch(() => {});
-      return res.json({ success:true, draft:null, revision:0, updatedAtMs:0 });
-    }
-
-    return res.json({
-      success:true,
-      draft,
-      revision:Math.max(0, Number(data.revision || 0)),
-      updatedAtMs,
-      expiresAtMs,
-    });
-  } catch (error) {
-    console.error('❌ 讀取客戶雲端草稿失敗：', error);
-    return res.status(error.statusCode || 500).json({
-      success:false,
-      error:error.message || '未完成任務草稿讀取失敗',
-    });
-  }
+// C33: compare-and-swap draft revisions; a tombstone has no private form content.
+function customerDraftRecord(doc){
+  const d=doc.exists?(doc.data()||{}):{},revision=Math.max(0,Number(d.revision||0));
+  return {...d,revision,draftId:d.draftId||(doc.exists&&!d.cleared?'legacy-'+revision:'' )};
+}
+function customerDraftVisible(record,now=Date.now()){
+  const expired=Number(record.expiresAtMs||0)>0?Number(record.expiresAtMs)<=now:!!record.updatedAtMs&&now-Number(record.updatedAtMs)>CUSTOMER_ORDER_DRAFT_TTL_MS;
+  const draft=!record.cleared&&!expired&&record.draft?normalizeCustomerOrderDraft(record.draft):null;
+  return {success:true,draft:draft&&hasCustomerOrderDraftContent(draft)?draft:null,draftId:record.draftId,revision:record.revision,updatedAtMs:Number(record.updatedAtMs||0),expiresAtMs:Number(record.expiresAtMs||0),cleared:record.cleared===true,clearedDraftId:String(record.clearedDraftId||''),expired};
+}
+function customerDraftConflict(){return Object.assign(Error('草稿已在其他視窗更新，已保留本機內容，請重新確認草稿。'),{statusCode:409,code:'CUSTOMER_DRAFT_CONFLICT'});}
+function customerDraftPrecondition(body){
+  if(!body||!Number.isSafeInteger(body.expectedRevision)||body.expectedRevision<0||typeof body.expectedDraftId!=='string'||body.expectedDraftId.length>100||!/^[-a-zA-Z0-9]{16,100}$/.test(String(body.draftId||''))||!/^[-a-zA-Z0-9]{16,100}$/.test(String(body.mutationId||''))||(body.sourceDraftId!==undefined&&(typeof body.sourceDraftId!=='string'||body.sourceDraftId.length>100)))throw Object.assign(Error('草稿版本需要更新，請重新開啟用戶端。'),{statusCode:428,code:'CUSTOMER_DRAFT_VERSION_REQUIRED'});
+  return body;
+}
+function customerDraftError(res,error){return res.status(error.statusCode||500).json({success:false,code:error.code||'CUSTOMER_DRAFT_FAILED',error:error.message||'草稿處理失敗'});}
+app.get('/api/customer/draft',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const ref=customerOrderDraftDocument(req.customerAuth.customerId),first=customerDraftRecord(await ref.get());
+    if(!first.draft||!customerDraftVisible(first).expired)return res.json(customerDraftVisible(first));
+    const result=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
+      const current=customerDraftRecord(await tx.get(ref));
+      if(!current.draft||!customerDraftVisible(current).expired)return customerDraftVisible(current);
+      const record={customerId:req.customerAuth.customerId,draft:null,draftId:current.draftId,clearedDraftId:current.draftId,revision:current.revision+1,cleared:true,updatedAtMs:Date.now(),expiresAtMs:0,dataVersion:CUSTOMER_ORDER_DRAFT_VERSION,source:'customer-order-cloud-draft-v2',updatedAt:admin.firestore.FieldValue.serverTimestamp()};
+      tx.set(ref,record);return customerDraftVisible(record);
+    });return res.json(result);
+  }catch(error){return customerDraftError(res,error);}
 });
-
-app.put('/api/customer/draft', requireCustomerAuth, async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const customerId = req.customerAuth.customerId;
-    const draft = normalizeCustomerOrderDraft(req.body?.draft || {});
-    if (!hasCustomerOrderDraftContent(draft)) {
-      return res.status(400).json({
-        success:false,
-        error:'草稿尚未包含可保存的任務內容。',
-      });
-    }
-
-    const deviceId = cleanText(req.body?.deviceId || '', 120);
-    const ref = customerOrderDraftDocument(customerId);
-    const nowMs = Date.now();
-    const expiresAtMs = nowMs + CUSTOMER_ORDER_DRAFT_TTL_MS;
-    let revision = 1;
-
-    await db.runTransaction(async transaction => {
-      const currentDoc = await transaction.get(ref);
-      const current = currentDoc.exists ? (currentDoc.data() || {}) : {};
-      revision = Math.max(0, Number(current.revision || 0)) + 1;
-      transaction.set(ref, {
-        customerId,
-        draft,
-        revision,
-        clientUpdatedAtMs:draft.savedAtMs,
-        updatedAtMs:nowMs,
-        expiresAtMs,
-        lastDeviceId:deviceId,
-        dataVersion:CUSTOMER_ORDER_DRAFT_VERSION,
-        source:'customer-order-cloud-draft-v1',
-        createdAt:current.createdAt || admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-      });
-    });
-
-    return res.json({
-      success:true,
-      draft,
-      revision,
-      updatedAtMs:nowMs,
-      expiresAtMs,
-    });
-  } catch (error) {
-    console.error('❌ 儲存客戶雲端草稿失敗：', error);
-    return res.status(error.statusCode || 500).json({
-      success:false,
-      error:error.message || '未完成任務草稿儲存失敗',
-    });
-  }
+app.put('/api/customer/draft',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const b=customerDraftPrecondition(req.body),draft=normalizeCustomerOrderDraft(b.draft||{}),customerId=req.customerAuth.customerId,ref=customerOrderDraftDocument(customerId);
+    if(!hasCustomerOrderDraftContent(draft))return res.status(400).json({success:false,error:'草稿尚未包含可保存的任務內容。'});
+    const result=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
+      const current=customerDraftRecord(await tx.get(ref));
+      if(current.lastMutationId===b.mutationId&&current.draftId===b.draftId&&!current.cleared)return customerDraftVisible(current);
+      if(current.revision!==b.expectedRevision||current.draftId!==b.expectedDraftId)throw customerDraftConflict();
+      const now=Date.now(),record={customerId,draft,draftId:b.draftId,revision:current.revision+1,lastMutationId:b.mutationId,cleared:false,clientUpdatedAtMs:draft.savedAtMs,updatedAtMs:now,expiresAtMs:now+CUSTOMER_ORDER_DRAFT_TTL_MS,lastDeviceId:cleanText(b.deviceId||'',120),dataVersion:CUSTOMER_ORDER_DRAFT_VERSION,source:'customer-order-cloud-draft-v2',createdAt:current.createdAt||admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()};
+      tx.set(ref,record);return customerDraftVisible(record);
+    });return res.json(result);
+  }catch(error){return customerDraftError(res,error);}
 });
-
-app.delete('/api/customer/draft', requireCustomerAuth, async (req, res) => {
-  res.setHeader('Cache-Control', 'no-store');
-  try {
-    const customerId = req.customerAuth.customerId;
-    await customerOrderDraftDocument(customerId).delete();
-    return res.json({ success:true, cleared:true });
-  } catch (error) {
-    console.error('❌ 清除客戶雲端草稿失敗：', error);
-    return res.status(error.statusCode || 500).json({
-      success:false,
-      error:error.message || '未完成任務草稿清除失敗',
-    });
-  }
+app.delete('/api/customer/draft',requireCustomerAuth,async(req,res)=>{
+  res.setHeader('Cache-Control','no-store');
+  try{
+    const b=customerDraftPrecondition(req.body),customerId=req.customerAuth.customerId,ref=customerOrderDraftDocument(customerId);
+    const result=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
+      const current=customerDraftRecord(await tx.get(ref));
+      if(current.cleared&&current.lastMutationId===b.mutationId&&current.draftId===b.draftId)return customerDraftVisible(current);
+      // Same editing instance may clear its own in-flight PUT; never clear another editor's newer draft.
+      const exact=current.revision===b.expectedRevision&&current.draftId===b.expectedDraftId;
+      const own=current.draftId===b.draftId;
+      if(!own&&!(exact&&(!current.draft||current.draftId===b.sourceDraftId)))throw customerDraftConflict();
+      const record={customerId,draft:null,draftId:b.draftId,clearedDraftId:current.draftId,revision:current.revision+1,lastMutationId:b.mutationId,cleared:true,updatedAtMs:Date.now(),expiresAtMs:0,dataVersion:CUSTOMER_ORDER_DRAFT_VERSION,source:'customer-order-cloud-draft-v2',updatedAt:admin.firestore.FieldValue.serverTimestamp()};
+      tx.set(ref,record);return customerDraftVisible(record);
+    });return res.json(result);
+  }catch(error){return customerDraftError(res,error);}
 });
 
 // =====================================================
@@ -52294,6 +52149,7 @@ async function scanCustomerCashDispatchJobs(){
 app.listen(PORT, () => {
   console.log(`UBee OMS is running on port ${PORT}`);
   void scanCustomerCashDispatchJobs();setInterval(scanCustomerCashDispatchJobs,15000).unref();
+  void scanCustomerPushJobs();setInterval(scanCustomerPushJobs,15000).unref();
   if (LINE_ADMIN_GROUP_ID) {
     startRiderReviewNotificationRetryWorker();
     console.log('✅ 小U審核群背景補送 worker 已啟動');
