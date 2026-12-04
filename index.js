@@ -1,4 +1,4 @@
-// UBee Driver V5.25.0 RC1 — Unified Rider Operations & Production Stability (TEST CANDIDATE; see release report)
+// UBee Driver V5.25.1 HF1 — Supplement Upload & Lifecycle Stability (RC3 baseline)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -942,21 +942,8 @@ const riderDocumentUpload = multer({
     files: 1,
     fileSize: RIDER_DOCUMENT_MAX_BYTES,
   },
-  fileFilter: (req, file, callback) => {
-    const allowedMimeTypes = new Set([
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'image/heic',
-      'image/heif',
-    ]);
+  // Inspect actual bounded bytes in handleRiderDocumentUpload, not client-controlled MIME.
 
-    if (!allowedMimeTypes.has(String(file?.mimetype || '').toLowerCase())) {
-      return callback(new Error('RIDER_DOCUMENT_UNSUPPORTED_TYPE'));
-    }
-
-    return callback(null, true);
-  },
 });
 
 
@@ -1031,30 +1018,24 @@ function buildRiderApplicantStorageKey(phone) {
     .slice(0, 40);
 }
 
-function riderDocumentExtension(mimeType, originalName = '') {
-  const extFromName = String(originalName || '')
-    .toLowerCase()
-    .match(/\.([a-z0-9]{1,8})$/)?.[1];
-
-  const allowedNameExt = new Set([
-    'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'
-  ]);
-
-  if (extFromName && allowedNameExt.has(extFromName)) {
-    return extFromName;
-  }
-
-  const map = {
-    'image/jpeg': 'jpg',
-    'image/png': 'png',
-    'image/webp': 'webp',
-    'image/heic': 'heic',
-    'image/heif': 'heif',
-  };
-
-  return map[mimeType] || 'bin';
+function riderDocumentExtension(mimeType) {
+  return ({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/heic':'heic','image/heif':'heif'})[mimeType] || 'bin';
 }
 
+function detectRiderDocumentMime(buffer){
+  if(!Buffer.isBuffer(buffer)||buffer.length<12)return '';
+  const ascii=(a,z)=>buffer.toString('ascii',a,z);
+  if(buffer[0]===255&&buffer[1]===216&&buffer[2]===255)return 'image/jpeg';
+  if(buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
+  if(ascii(0,4)==='RIFF'&&ascii(8,12)==='WEBP')return 'image/webp';
+  if(ascii(4,8)==='ftyp'){
+    const size=buffer.readUInt32BE(0);if(size<16||size>buffer.length)return '';
+    const brands=[ascii(8,12)];for(let i=16;i+4<=Math.min(size,64);i+=4)brands.push(ascii(i,i+4));
+    if(brands.some(x=>['heic','heix','hevc','hevx','heim','heis'].includes(x)))return 'image/heic';
+    if(brands.includes('mif1')||brands.includes('msf1'))return 'image/heif';
+  }
+  return '';
+}
 async function handleRiderDocumentUpload(req, res) {
   try {
     const phone = normalizePhone(
@@ -1108,24 +1089,8 @@ async function handleRiderDocumentUpload(req, res) {
       });
     }
 
-    const contentType = String(
-      uploadFile.mimetype || ''
-    ).trim().toLowerCase();
-
-    const allowedMimeTypes = new Set([
-      'image/jpeg',
-      'image/png',
-      'image/webp',
-      'image/heic',
-      'image/heif',
-    ]);
-
-    if (!allowedMimeTypes.has(contentType)) {
-      return res.status(415).json({
-        success: false,
-        message: '證件檔案只支援 JPG、PNG、WEBP 或 HEIC。',
-      });
-    }
+    const contentType=detectRiderDocumentMime(fileBuffer);
+    if(!contentType)return res.status(415).json({success:false,message:'照片內容無法辨識，請選擇 JPG、PNG、WEBP 或 HEIC。'});
 
     if (
       !RIDER_DOCUMENT_STORAGE_BUCKET ||
@@ -1146,10 +1111,7 @@ async function handleRiderDocumentUpload(req, res) {
     const applicantKey = buildRiderApplicantStorageKey(phone);
 
     const uploadId = crypto.randomUUID();
-    const extension = riderDocumentExtension(
-      contentType,
-      originalName
-    );
+    const extension = riderDocumentExtension(contentType);
 
     const storagePath =
       `rider-documents-v2/pending/${applicantKey}/` +
@@ -1357,15 +1319,12 @@ async function validateRiderProfilePhoto(profilePhoto, phone) {
 // =====================================================
 // UBee 小U Firebase Token 過渡期設定
 //
-// false：相容模式。沒有 Bearer Token 時，仍維持現有舊版 API 流程。
-// true：強制模式。所有已掛上 riderAuthMiddleware 的 API 都必須有有效 Token。
+// RC2：受保護 Rider API 強制使用已開通的新世代 Token；舊 Token 不可換發。
 //
-// rider.html 已完成 Firebase Custom Token -> ID Token 串接；正式切換強制模式前仍建議先保持 false 做相容驗證。
+// 僅測試環境：切換前完成開通、資料庫規則與全流程驗收。
 // =====================================================
-const RIDER_AUTH_ENFORCE =
-  String(process.env.RIDER_AUTH_ENFORCE || 'false')
-    .trim()
-    .toLowerCase() === 'true';
+const RIDER_AUTH_ENFORCE = true;
+const RIDER_AUTH_EPOCH = 2;
 
 console.log(
   `🔐 UBee 小U Token 強制驗證：${
@@ -1416,7 +1375,7 @@ async function verifyRiderFirebaseIdToken(req) {
   try {
     const decodedToken = await admin
       .auth()
-      .verifyIdToken(idToken);
+      .verifyIdToken(idToken, true);
 
     return {
       ok: true,
@@ -1479,6 +1438,7 @@ async function createRiderFirebaseCustomToken(riderDoc) {
     .auth()
     .createCustomToken(firebaseUid, {
       role: 'rider',
+      riderAuthEpoch: RIDER_AUTH_EPOCH,
       riderDocId,
       riderId: String(
         rider.riderId || riderDocId
@@ -1500,86 +1460,23 @@ async function createRiderFirebaseCustomToken(riderDoc) {
 // - 有 Token：一定驗證；無效 Token 不放行。
 // - 強制模式且沒有 Token：回傳 401。
 // =====================================================
-async function riderAuthMiddleware(req, res, next) {
+async function riderAuthMiddleware(req,res,next){
   try {
-    const idToken = getBearerToken(req);
-
-    if (!idToken) {
-      if (!RIDER_AUTH_ENFORCE) {
-        req.riderAuth = null;
-        return next();
-      }
-
-      return res.status(401).json({
-        success: false,
-        code: 'RIDER_TOKEN_REQUIRED',
-        message: '登入憑證不存在，請重新登入。',
-      });
-    }
-
-    const tokenResult =
-      await verifyRiderFirebaseIdToken(req);
-
-    if (!tokenResult.ok) {
-      return res
-        .status(tokenResult.statusCode)
-        .json({
-          success: false,
-          code: tokenResult.code,
-          message: tokenResult.message,
-        });
-    }
-
-    const decodedToken = tokenResult.decodedToken || {};
-    const riderDocId = String(decodedToken.riderDocId || '').trim();
-    const riderId = String(decodedToken.riderId || riderDocId || '').trim();
-
-    if (String(decodedToken.role || '').trim() !== 'rider' || !riderDocId) {
-      return res.status(403).json({
-        success: false,
-        code: 'RIDER_TOKEN_FORBIDDEN',
-        message: '此登入憑證不具備小U權限，請重新登入。',
-      });
-    }
-
-    req.riderAuth = {
-      idToken: tokenResult.idToken,
-      decodedToken,
-      uid: tokenResult.uid,
-      riderDocId,
-      riderId,
-    };
-
-    // Token 身分是唯一可信來源。保留舊參數相容，但覆蓋可被竄改的 riderId / phone。
-    const trustedPhone = /^09\d{8}$/.test(riderDocId) ? riderDocId : '';
-    if (req.body && typeof req.body === 'object') {
-      req.body.riderId = riderId;
-      if (trustedPhone) {
-        req.body.phone = trustedPhone;
-        req.body.riderPhone = trustedPhone;
-      }
-    }
-    if (req.query && typeof req.query === 'object') {
-      req.query.riderId = riderId;
-      if (trustedPhone) {
-        req.query.phone = trustedPhone;
-        req.query.riderPhone = trustedPhone;
-      }
-    }
-
+    res.setHeader('Cache-Control','no-store, private');
+    const result=await verifyRiderFirebaseIdToken(req);
+    if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
+    const claims=result.decodedToken||{};const docId=String(claims.riderDocId||'').trim();
+    if(claims.role!=='rider'||claims.riderAuthEpoch!==RIDER_AUTH_EPOCH||!docId||result.uid!==buildRiderFirebaseUid(docId))return res.status(401).json({success:false,code:'RIDER_REENROLL_REQUIRED',message:'請使用辦公室核發的一次性裝置開通碼重新登入。'});
+    const doc=await db.collection(RIDER_V2_COLLECTIONS.riders).doc(docId).get();
+    if(!doc.exists||!isApprovedRiderData(doc.data())||isBlockedRiderData(doc.data()))return res.status(403).json({success:false,code:'RIDER_ACCOUNT_BLOCKED',message:'小U資格目前無法使用。'});
+    const trusted=buildRiderApiIdentity(doc,doc.data(),{});
+    req.riderAuth={uid:result.uid,riderDocId:docId,riderId:trusted.riderId,phone:trusted.phone,lineUserId:trusted.lineUserId,decodedToken:claims};req.riderTrustedDocument=doc;
+    const identity={riderId:trusted.riderId,riderDocId:docId,phone:trusted.phone,riderPhone:trusted.phone,lineUserId:trusted.lineUserId};
+    // Express 4/5: query may be a getter; install request-local normalized value.
+    Object.defineProperty(req,'query',{value:{...(req.query||{}),...identity},writable:true,configurable:true});
+    if(req.body&&typeof req.body==='object')Object.assign(req.body,identity);
     return next();
-  } catch (error) {
-    console.error(
-      '❌ 小U Token Middleware 發生錯誤：',
-      error
-    );
-
-    return res.status(500).json({
-      success: false,
-      code: 'RIDER_AUTH_ERROR',
-      message: '小U身分驗證失敗，請稍後再試。',
-    });
-  }
+  }catch(error){console.error('Rider auth failed',error?.code||error?.message);return res.status(503).json({success:false,code:'RIDER_AUTH_ERROR',message:'暫時無法確認小U身分。'});}
 }
 
 const WEB_PUSH_PUBLIC_KEY = process.env.WEB_PUSH_PUBLIC_KEY || '';
@@ -1599,6 +1496,17 @@ if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
 }
 
 const app = express();
+// RC2 test environment: only public Firebase Web SDK fields; never expose Admin credentials.
+app.get('/api/rider/client-config.js',(req,res)=>{
+  res.setHeader('Cache-Control','no-store');res.type('application/javascript');
+  let config=null;
+  try{const raw=JSON.parse(process.env.RIDER_WEB_FIREBASE_CONFIG_JSON||'{}');
+    const keys=['apiKey','authDomain','projectId','messagingSenderId','appId','storageBucket','measurementId'];
+    const safe=Object.fromEntries(keys.filter(k=>typeof raw[k]==='string'&&raw[k]).map(k=>[k,raw[k]]));
+    if(safe.projectId!==String(process.env.FIREBASE_PROJECT_ID||'')||!safe.apiKey||!safe.authDomain||!safe.appId)throw Error('RIDER_CLIENT_CONFIG_MISMATCH');config=safe;
+  }catch(e){console.warn('Rider public Firebase config not ready:',e.message);}
+  res.send('window.__UBEE_RIDER_FIREBASE_CONFIG__='+JSON.stringify(config).replace(/</g,'\\u003c')+';');
+});
 app.set('trust proxy', 1);
 
 // ============================================================
@@ -2984,16 +2892,7 @@ async function sendNewOrderPushToRiders(
                 ? "UBee 轉派任務"
                 : "UBee 新任務",
 
-          body:
-`${isScheduledTask
-  ? `有新的預約任務等待承接${scheduleLabel ? `\n時間：${scheduleLabel}` : ""}`
-  : isRedispatch
-    ? "有一張任務重新開放接單"
-    : "有新的跑腿任務等待接單"}
-
-取件：${pickup}
-送達：${dropoff}
-騎士收入：$${fee}`,
+          body: '有新的任務等待承接，請開啟騎士端查看。',
 
           url: `/rider.html?orderId=${encodeURIComponent(orderId)}&tab=home&source=push`,
           deepLink: `/rider.html?orderId=${encodeURIComponent(orderId)}&tab=home&source=push`,
@@ -4225,17 +4124,11 @@ app.post('/api/rider/documents/upload', (req, res) => {
         error instanceof multer.MulterError &&
         error.code === 'LIMIT_FILE_SIZE';
 
-      const isTypeError =
-        String(error.message || '') ===
-        'RIDER_DOCUMENT_UNSUPPORTED_TYPE';
-
-      return res.status(isSizeError ? 413 : 415).json({
+      return res.status(isSizeError ? 413 : 400).json({
         success: false,
         message: isSizeError
           ? '單一證件檔案不可超過 6 MB。'
-          : isTypeError
-            ? '證件檔案只支援 JPG、PNG、WEBP 或 HEIC。'
-            : '證件檔案格式不正確，請重新選擇。',
+          : '證件檔案格式不正確，請重新選擇。',
       });
     }
 
@@ -6148,7 +6041,7 @@ app.get('/api/rider/growth/referrals', riderAuthMiddleware, async (req, res) => 
   res.setHeader('Cache-Control', 'no-store');
   try {
     const { lineUserId, phone, riderId } = req.query || {};
-    const riderResult = await findApprovedRiderForApi({ lineUserId, phone, riderId });
+    const riderResult = await resolveScheduleRiderForRequest(req);
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({ success:false, message:riderResult.message });
     }
@@ -7539,107 +7432,41 @@ async function findRiderByPhoneForLogin(phone) {
   };
 }
 
-app.post('/api/rider/login', async (req, res) => {
-  try {
-    const { phone } = req.body || {};
-    const result = await findRiderByPhoneForLogin(phone);
-
-    if (!result.ok) {
-      return res.status(result.statusCode).json({
-        success: false,
-        code: result.code || 'RIDER_LOGIN_DENIED',
-        message: result.message,
-      });
-    }
-
-    // Token 建立失敗時仍保留原本手機登入成功，
-    // 避免 Firebase Auth 過渡期間影響現有接單與訂單流程。
-    let firebaseUid = '';
-    let firebaseCustomToken = '';
-
-    try {
-      const tokenResult =
-        await createRiderFirebaseCustomToken(
-          result.riderDoc
-        );
-
-      firebaseUid = tokenResult.firebaseUid;
-      firebaseCustomToken =
-        tokenResult.firebaseCustomToken;
-    } catch (tokenError) {
-      console.warn(
-        '⚠️ 建立小U Firebase Custom Token 失敗，暫時維持舊版登入：',
-        tokenError && tokenError.message
-          ? tokenError.message
-          : tokenError
-      );
-    }
-
-    return res.json({
-      success: true,
-      message: '登入成功。',
-      rider: result.rider,
-      riderId: result.rider.id,
-      phone: result.rider.phone,
-
-      // Firebase Auth 過渡期資料。
-      // rider.html 完成串接前，既有流程仍不依賴這兩個欄位。
-      firebaseUid,
-      firebaseCustomToken,
-    });
-  } catch (err) {
-    console.error('❌ 騎士手機登入失敗：', err);
-
-    return res.status(500).json({
-      success: false,
-      message: '騎士登入失敗，請稍後再試。',
-      error: err.message,
-    });
-  }
+// One-time, high-entropy device enrollment. Provision with the private CLI; never issue via public API.
+async function consumeRiderEnrollmentCode(phone,code){
+  if(!/^09\d{8}$/.test(phone)||! /^[a-f0-9]{48}$/.test(code))return false;
+  const hash=crypto.createHash('sha256').update(phone+':'+code).digest('hex');
+  const ref=db.collection('riderDeviceEnrollmentsV2').doc(phone);
+  return db.runTransaction(async tx=>{const doc=await tx.get(ref);const v=doc.data()||{};
+    if(!doc.exists||v.usedAtMs||Number(v.expiresAtMs||0)<=Date.now()||! /^[a-f0-9]{64}$/.test(String(v.hash||'')))return false;
+    if(!crypto.timingSafeEqual(Buffer.from(hash,'hex'),Buffer.from(v.hash,'hex')))return false;
+    tx.update(ref,{usedAtMs:Date.now(),hash:admin.firestore.FieldValue.delete()});return true;
+  });
+}
+app.post('/api/rider/login',async(req,res)=>{
+  res.setHeader('Cache-Control','no-store, private');
+  try{
+    const phone=normalizePhone(req.body?.phone||'');const code=String(req.body?.enrollmentCode||'').trim().toLowerCase();
+    if(!await consumeRiderEnrollmentCode(phone,code))return res.status(401).json({success:false,code:'RIDER_ENROLLMENT_INVALID',message:'裝置開通碼無效、已使用或已過期，請向辦公室取得新開通碼。'});
+    const result=await findRiderByPhoneForLogin(phone);
+    if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
+    const token=await createRiderFirebaseCustomToken(result.riderDoc);
+    return res.json({success:true,message:'登入成功。',rider:result.rider,riderId:result.rider.id,phone:result.rider.phone,...token});
+  }catch(err){console.error('Rider enrollment login failed',err?.code||err?.message);return res.status(503).json({success:false,message:'登入未完成，請聯繫辦公室重新核發開通碼。'});}
 });
-
 
 // =====================================================
 // UBee 小U持久登入 Session Restore
 // - Firebase Auth 使用 LOCAL persistence，重新開啟騎士端時可直接恢復登入。
 // - 有 Bearer Token 時，以 Token 內 riderDocId 為唯一可信來源。
-// - 相容模式仍允許 phone / riderId / lineUserId 做舊版恢復。
+// - 僅接受已驗證的新世代 Token；不以本機手機號碼重新簽發。
 // - 不要求小U每次重新輸入手機號碼。
 // =====================================================
 app.get('/api/rider/session', riderAuthMiddleware, async (req, res) => {
   try {
-    let riderDoc = null;
+    const riderDoc=req.riderTrustedDocument;
 
-    const trustedRiderDocId = String(
-      req.riderAuth?.riderDocId || ''
-    ).trim();
-
-    if (trustedRiderDocId) {
-      const found = await findRiderDocumentV2First({
-        riderId: trustedRiderDocId,
-      });
-
-      if (found.riderDoc?.exists) {
-        riderDoc = found.riderDoc;
-      }
-    }
-
-    if (!riderDoc) {
-      const riderResult = await findApprovedRiderForApi({
-        lineUserId: req.query?.lineUserId,
-        phone: req.query?.phone,
-        riderId: req.query?.riderId,
-      });
-
-      if (!riderResult.ok) {
-        return res.status(riderResult.statusCode).json({
-          success: false,
-          message: riderResult.message,
-        });
-      }
-
-      riderDoc = riderResult.riderDoc;
-    }
+    if (!riderDoc) return res.status(403).json({success:false,message:'找不到已驗證的小U帳號。'});
 
     const riderData = riderDoc?.data?.() || {};
 
@@ -7678,29 +7505,8 @@ app.get('/api/rider/session', riderAuthMiddleware, async (req, res) => {
 
     const refreshedRiderDoc = await riderDoc.ref.get();
 
-    let firebaseUid = '';
-    let firebaseCustomToken = '';
-
-    try {
-      firebaseUid = buildRiderFirebaseUid(refreshedRiderDoc.id);
-
-      // 沒有 Bearer Token 代表瀏覽器 Firebase Session 可能遺失；
-      // 回傳新的 Custom Token，讓前端靜默恢復安全登入，不要求再輸入手機。
-      if (!req.riderAuth) {
-        const tokenResult = await createRiderFirebaseCustomToken(
-          refreshedRiderDoc
-        );
-        firebaseUid = tokenResult.firebaseUid;
-        firebaseCustomToken = tokenResult.firebaseCustomToken;
-      }
-    } catch (tokenError) {
-      console.warn(
-        '⚠️ Session Restore 建立小U Firebase Token 失敗，維持相容登入：',
-        tokenError && tokenError.message
-          ? tokenError.message
-          : tokenError
-      );
-    }
+    const firebaseUid=buildRiderFirebaseUid(refreshedRiderDoc.id);
+    const firebaseCustomToken='';
 
     const refreshedRiderData = {
       id: refreshedRiderDoc.id,
@@ -7749,11 +7555,7 @@ app.post('/api/rider/heartbeat', riderAuthMiddleware, async (req, res) => {
       standaloneMode,
     } = req.body || {};
 
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -8818,18 +8620,7 @@ function riderNotificationApiPayload(doc) {
   };
 }
 
-async function resolveRiderNotificationRequest(req, source = {}) {
-  if (req?.riderAuth?.riderDocId) {
-    const riderDocId = String(req.riderAuth.riderDocId || '').trim();
-    const riderDoc = await db.collection(RIDER_V2_COLLECTIONS.riders).doc(riderDocId).get();
-    if (!riderDoc.exists) return { ok:false, statusCode:404, message:'找不到小U資料。' };
-    const rider = riderDoc.data() || {};
-    if (isBlockedRiderData(rider)) return { ok:false, statusCode:403, message:'此小U帳號目前無法使用。' };
-    if (!isApprovedRiderData(rider)) return { ok:false, statusCode:403, message:'小U尚未審核通過。' };
-    return { ok:true, riderDoc, rider:{ id:riderDoc.id, ...rider } };
-  }
-  return findApprovedRiderForApi(source || {});
-}
+async function resolveRiderNotificationRequest(req){return resolveScheduleRiderForRequest(req);}
 
 async function sendRiderInboxWebPush(riderDocId, notification = {}) {
   try {
@@ -8849,8 +8640,8 @@ async function sendRiderInboxWebPush(riderDocId, notification = {}) {
       await webpush.sendNotification(
         rider.webPushSubscription,
         JSON.stringify({
-          title: notification.title || 'UBee 跑腿',
-          body: notification.message || '你有一則新的 UBee 通知。',
+          title: 'UBee Driver',
+          body: '你有一則新的 UBee 通知，請開啟騎士端查看。',
           type: 'UBEE_RIDER_INBOX',
           category: notification.category || '系統',
           notificationId,
@@ -10188,7 +9979,7 @@ function buildRiderV5NativeTaskPayload(order = {}) {
 
 app.post('/api/rider/v5/native-device', riderAuthMiddleware, async (req, res) => {
   try {
-    const riderResult = await findApprovedRiderForApi(req.body || {});
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode || 403).json({
@@ -10249,7 +10040,7 @@ app.post('/api/rider/v5/native-device', riderAuthMiddleware, async (req, res) =>
 
 app.get('/api/rider/v5/native-state', riderAuthMiddleware, async (req, res) => {
   try {
-    const riderResult = await findApprovedRiderForApi(req.query || {});
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode || 403).json({
@@ -10305,156 +10096,10 @@ app.get('/api/rider/v5/native-state', riderAuthMiddleware, async (req, res) => {
 // ==============================
 
 // 1. 取得騎士資料：正式版，以手機綁定為最高優先，避免 LINE 綁錯人
-app.get('/api/rider/profile', riderAuthMiddleware, async (req, res) => {
-  try {
-    // 正式 Token 流程：直接以 Custom Claims 的 riderDocId 讀取本人資料。
-    if (req.riderAuth && req.riderAuth.riderDocId) {
-      const riderDoc = await db
-        .collection(RIDER_V2_COLLECTIONS.riders)
-        .doc(req.riderAuth.riderDocId)
-        .get();
-
-      if (!riderDoc.exists) {
-        return res.status(404).json({
-          success: false,
-          message: '找不到此小U帳號資料。',
-        });
-      }
-
-      const riderData = riderDoc.data() || {};
-
-      if (isBlockedRiderData(riderData)) {
-        return res.status(403).json({
-          success: false,
-          message: '此小U帳號目前無法使用，請聯繫 UBee 跑腿管理員。',
-        });
-      }
-
-      if (!isApprovedRiderData(riderData)) {
-        return res.status(403).json({
-          success: false,
-          message: '小U資料尚未審核通過。',
-        });
-      }
-
-      return res.json({
-        success: true,
-        rider: {
-          id: riderDoc.id,
-          ...riderData,
-        },
-      });
-    }
-
-    const { lineUserId, phone } = req.query;
-
-    if (!lineUserId || !String(lineUserId).startsWith('U')) {
-      return res.status(400).json({
-        success: false,
-        message: '缺少正確的 LINE 騎士身分。',
-      });
-    }
-
-    const cleanPhone = normalizePhone(phone || '');
-
-    // 正式版規則：
-    // 只要前端有帶 phone，就以 phone 文件為主，重新綁定目前 LINE userId。
-    // 這可以避免以前錯誤綁定到別人的 lineUserId，導致顯示錯誤騎士資料。
-    if (cleanPhone) {
-      if (!/^09\d{8}$/.test(cleanPhone)) {
-        return res.status(400).json({
-          success: false,
-          message: '手機號碼格式錯誤，請輸入 09 開頭的 10 碼手機號碼。',
-        });
-      }
-
-      const phoneDocRef = db.collection(RIDER_V2_COLLECTIONS.riders).doc(cleanPhone);
-      const phoneDoc = await phoneDocRef.get();
-
-      if (!phoneDoc.exists) {
-        return res.status(404).json({
-          success: false,
-          message: '找不到此手機號碼的騎士資料。',
-        });
-      }
-
-      const riderData = phoneDoc.data();
-
-      if (riderData.approved !== true && riderData.status !== 'approved') {
-        return res.status(403).json({
-          success: false,
-          message: '騎士尚未審核通過。',
-        });
-      }
-
-      // 清掉其他誤綁到同一個 lineUserId 的騎士資料，避免同一個 LINE 對到多人
-      const wrongBindSnap = await db.collection(RIDER_V2_COLLECTIONS.riders)
-        .where('lineUserId', '==', lineUserId)
-        .get();
-
-      const batch = db.batch();
-
-      wrongBindSnap.docs.forEach(doc => {
-        if (doc.id !== cleanPhone) {
-          batch.set(doc.ref, {
-            lineUserId: '',
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            unboundReason: 'rebind_to_correct_phone',
-          }, { merge: true });
-        }
-      });
-
-      batch.set(phoneDocRef, {
-        lineUserId,
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-
-      await batch.commit();
-
-      const updatedDoc = await phoneDocRef.get();
-
-      return res.json({
-        success: true,
-        rider: {
-          id: updatedDoc.id,
-          ...updatedDoc.data(),
-        },
-      });
-    }
-
-    // 沒有帶手機時，才用 lineUserId 找已綁定騎士
-    const snap = await db.collection(RIDER_V2_COLLECTIONS.riders)
-      .where('lineUserId', '==', lineUserId)
-      .limit(1)
-      .get();
-
-    if (!snap.empty) {
-      const doc = snap.docs[0];
-
-      return res.json({
-        success: true,
-        rider: {
-          id: doc.id,
-          ...doc.data(),
-        },
-      });
-    }
-
-    return res.status(404).json({
-      success: false,
-      message: '找不到騎士資料，請先輸入註冊手機號碼完成綁定。',
-      needPhoneBind: true,
-    });
-
-  } catch (err) {
-    console.error('取得騎士資料失敗:', err);
-
-    return res.status(500).json({
-      success: false,
-      message: '取得騎士資料失敗。',
-      error: err.message,
-    });
-  }
+app.get('/api/rider/profile', riderAuthMiddleware, async (req,res)=>{
+  const resolved=await resolveScheduleRiderForRequest(req);
+  if(!resolved.ok)return res.status(resolved.statusCode).json({success:false,message:resolved.message});
+  return res.json({success:true,rider:resolved.rider});
 });
 
 // ===== UBee 騎士可接單判斷：正式營運版 =====
@@ -10655,7 +10300,7 @@ function isCashDispatchOrder(order) {
     order.isCashOrder === true;
 
   return (
-    orderStatus === 'pending_dispatch' &&
+    normalizeRiderPendingTaskStatus(orderStatus) === 'pending_dispatch' &&
     isCash &&
     order.isCashOrder === true
   );
@@ -10686,7 +10331,7 @@ function isPaidJkoDispatchOrder(order) {
     paymentStatus.includes('付款完成');
 
   return (
-    orderStatus === 'pending_dispatch' &&
+    normalizeRiderPendingTaskStatus(orderStatus) === 'pending_dispatch' &&
     isJko &&
     isPaidConfirmed &&
     order.isPaid === true &&
@@ -10780,7 +10425,7 @@ function isMerchantDispatchOrder(order) {
     order.isCashOrder !== true;
 
   return (
-    orderStatus === 'pending_dispatch' &&
+    normalizeRiderPendingTaskStatus(orderStatus) === 'pending_dispatch' &&
     isMerchantOrder &&
     deliveryType !== 'merchant' &&
     isMerchantPaymentReady &&
@@ -11647,7 +11292,7 @@ async function buildSmartStackEligibilityV11(currentOrder = {}, candidateOrder =
     return { eligible:false, code:'CURRENT_ORDER_NOT_ACTIVE' };
   }
 
-  if (String(candidateOrder.status || '').trim() !== 'pending_dispatch') {
+  if (normalizeRiderPendingTaskStatus(candidateOrder.status) !== 'pending_dispatch') {
     return { eligible:false, code:'CANDIDATE_NOT_PENDING' };
   }
 
@@ -11987,15 +11632,33 @@ async function buildSmartStackCurrentPayload(rider = {}, currentOrder = null, id
 
 // 2. 取得可接任務：手機登入正式版（V2 待接任務＋地圖取件點）
 // 支援 phone / riderId，並保留 lineUserId 相容；待接單狀態也回傳 riderMapPickup。
+// RC3 R07/R44: one bounded page per request; every page runs per-rider eligibility.
+const riderRawPoolPages=new Map();
+function decodeRiderPoolCursor(raw){
+  if(raw===undefined||raw==='')return ['', ''];
+  if(typeof raw!=='string'||raw.length>1800||!/^[A-Za-z0-9_-]+$/.test(raw))throw Error('RIDER_POOL_CURSOR_INVALID');
+  let v;try{v=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch(_){throw Error('RIDER_POOL_CURSOR_INVALID');}
+  if(!Array.isArray(v)||v.length!==2||!v.every(x=>x===null||typeof x==='string'&&x.length<=600&&!x.includes('/')))throw Error('RIDER_POOL_CURSOR_INVALID');
+  if(v.every(x=>x===null))throw Error('RIDER_POOL_CURSOR_INVALID');return v;
+}
+function readRiderRawPool(cursor=['','']){
+  const key=JSON.stringify(cursor),now=Date.now(),old=riderRawPoolPages.get(key);
+  if(old&&(old.pending||now-old.completedAt<3000))return old.promise;
+  for(const [k,v] of riderRawPoolPages)if(!v.pending&&now-v.completedAt>=3000)riderRawPoolPages.delete(k);
+  const record={pending:true,completedAt:0,promise:null};
+  if(riderRawPoolPages.size<64)riderRawPoolPages.set(key,record);
+  const scan=async(operator,statuses,after)=>{
+    if(after===null)return {docs:[],next:null};
+    let q=db.collection('orders').where('status',operator,statuses).orderBy(admin.firestore.FieldPath.documentId());
+    if(after)q=q.startAfter(after);
+    const snap=await q.limit(300).get();
+    return {docs:snap.docs,next:snap.docs.length===300?snap.docs.at(-1).id:null};
+  };
+  record.promise=Promise.all([scan('in',UBEE_RIDER_PENDING_DISPATCH_STATUSES,cursor[0]),scan('==','pending_schedule',cursor[1])]).then(v=>{record.pending=false;record.completedAt=Date.now();return v;},e=>{if(riderRawPoolPages.get(key)===record)riderRawPoolPages.delete(key);throw e;});return record.promise;
+}
 app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
   try {
     res.setHeader('Cache-Control','no-store, private');
-    // Operations Stability HF1: 多位小U輪詢不必各自觸發同一輪全域預約維護。
-    // 仍保留原有維護、5 分鐘排程與其他操作端點；此處僅限最近完成後 10 秒內略過重掃。
-    if (Date.now() - scheduledMaintenanceLastCompletedAtMs >= 10 * 1000) {
-      await maintainScheduledOrders();
-    }
-
     const { lineUserId, phone, riderId } = req.query || {};
 
     const riderResult = await resolveScheduleRiderForRequest(req, {
@@ -12026,37 +11689,10 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
 
     const identity = buildRiderApiIdentity(riderDoc, rider, (req.riderAuth?.riderDocId ? {} : {lineUserId,phone,riderId}));
     
-    // Schedule Pool HF1：即時單與預約單分開查詢，避免共用 limit(300)
-    // 時被大量即時待派單佔滿，導致 pending_schedule 永遠無法進入候選池。
-    // 仍只查待承接狀態；scheduled_reserved/confirmed 必須走 /scheduled-orders。
-    // Integrated Stability RC1: 游標分頁，避免只取前 300 筆而漏掉後續待派單訂單。
-    // 不新增 Firestore 排序及複合索引。為避免高流量輪詢造成無界讀取，最多掃 4 頁，
-    // 若達上限保留警告，不宣稱已查完所有候選；上線前必須完成真實索引/負載驗證。
-    const fetchTaskPoolPages = async (operator, statuses) => {
-      const maxPages = 4;
-      const pageSize = 300;
-      let cursor = null;
-      const docs = [];
-      let truncated = false;
-      for (let page = 0; page < maxPages; page += 1) {
-        let query = db.collection('orders').where('status', operator, statuses);
-        if (cursor) query = query.startAfter(cursor);
-        const snapshot = await query.limit(pageSize).get();
-        const pageDocs = Array.isArray(snapshot?.docs) ? snapshot.docs : [];
-        docs.push(...pageDocs);
-        if (pageDocs.length < pageSize) return { docs, truncated:false };
-        cursor = pageDocs[pageDocs.length - 1];
-        truncated = page + 1 >= maxPages;
-      }
-      return { docs, truncated };
-    };
-    const [dispatchPool, schedulePool] = await Promise.all([
-      fetchTaskPoolPages('in', UBEE_RIDER_PENDING_DISPATCH_STATUSES),
-      fetchTaskPoolPages('==', 'pending_schedule'),
-    ]);
-    if (dispatchPool.truncated || schedulePool.truncated) {
-      console.warn('[UBee task pool] candidate scan page cap reached; some tasks may be omitted.');
-    }
+    const cursor=decodeRiderPoolCursor(req.query?.poolCursor);
+    const [dispatchPool,schedulePool]=await readRiderRawPool(cursor);
+    const nextParts=[dispatchPool.next,schedulePool.next];
+    const nextPoolCursor=nextParts.every(x=>x===null)?null:Buffer.from(JSON.stringify(nextParts)).toString('base64url');
     const candidateDocuments = new Map();
     for (const doc of [...dispatchPool.docs, ...schedulePool.docs]) {
       candidateDocuments.set(doc.id, doc);
@@ -12064,6 +11700,7 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
 
     const nowMs = Date.now();
 
+    const diagnostics={payment:0,city:0,qualification:0,self:0,skipped:0,schedule:0};
     const eligibleOrders = Array.from(candidateDocuments.values())
       .map(doc => {
         const rawOrder = {
@@ -12084,11 +11721,10 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
           sourceDispatchStatus,
         };
       })
-      .filter(order => isRiderVisibleDispatchOrder(order))
-      .filter(order => riderMatchesOrderServiceCity(rider, order))
-      .filter(order => riderMeetsOrderV4Requirements(rider, order))
-      .filter(order => !isSelfOrderForRiderSync(order, rider, identity))
-      .filter(order => !isOrderSkippedForRider(order, identity))
+      .filter(order => {
+        const reason=!isRiderVisibleDispatchOrder(order)?'payment':!riderMatchesOrderServiceCity(rider,order)?'city':!riderMeetsOrderV4Requirements(rider,order)?'qualification':isSelfOrderForRiderSync(order,rider,identity)?'self':isOrderSkippedForRider(order,identity)?'skipped':'';
+        if(reason)diagnostics[reason]++;return !reason;
+      })
       .filter(order => {
         const status = String(order.status || '').trim();
 
@@ -12096,18 +11732,16 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
           return true;
         }
 
+        const startMs=getScheduleTimestampMs(order.scheduledStartAtMs||order.requestedScheduleAtMs);
+        if(!startMs||startMs-nowMs<=UBEE_SCHEDULE_EMERGENCY_BEFORE_MS){diagnostics.schedule++;return false;}
         const endMs =
           getScheduleTimestampMs(order.scheduledEndAtMs) ||
           getScheduleTimestampMs(order.requestedScheduleAtMs);
 
         if (endMs && endMs < nowMs) {
-          return false;
+          diagnostics.schedule++;return false;
         }
-
-        return riderMatchesScheduledOrderAvailability(
-          rider,
-          order
-        );
+        const matches=riderMatchesScheduledOrderAvailability(rider,order);if(!matches)diagnostics.schedule++;return matches;
       })
       .sort((a, b) => {
         const aTime = getDispatchPushTimeMs(
@@ -12119,20 +11753,18 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
         return bTime - aTime;
       });
 
-    // 預約與即時各保留最多 30 筆，避免最後總量裁切又吃掉所有預約單。
+    // 每一頁分開排序即時與預約；跨請求游標由前端唯一同步入口合併。
     // 預約以最早開始的時間優先；所有縣市、本人、跳過、資格與時段 Hard Lock
     // 已在上面的 eligibleOrders 過濾完成，不在這裡放寬任何接單權限。
     const immediateCandidates = eligibleOrders
-      .filter(order => order.status === 'pending_dispatch')
-      .slice(0, 30);
+      .filter(order => order.status === 'pending_dispatch');
     const scheduledCandidates = eligibleOrders
       .filter(order => order.status === 'pending_schedule')
       .sort((a, b) => {
         const aStart = getScheduleTimestampMs(a.scheduledStartAtMs || a.requestedScheduleAtMs) || Number.MAX_SAFE_INTEGER;
         const bStart = getScheduleTimestampMs(b.scheduledStartAtMs || b.requestedScheduleAtMs) || Number.MAX_SAFE_INTEGER;
         return aStart - bStart;
-      })
-      .slice(0, 30);
+      });
     const orders = [...immediateCandidates, ...scheduledCandidates]
       .map(order =>
         buildRiderPendingTaskPreview({
@@ -12149,7 +11781,9 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
       orders,
       tasks: orders,
       availableTaskCount: orders.length,
-      taskPoolTruncated: dispatchPool.truncated || schedulePool.truncated || eligibleOrders.length > orders.length,
+      taskPoolDiagnostics: diagnostics,
+      taskPoolTruncated: Boolean(nextPoolCursor),
+      nextPoolCursor,
       syncedAtMs: Date.now(),
       immediateTaskCount: immediateCandidates.length,
       scheduledTaskCount: scheduledCandidates.length,
@@ -12168,7 +11802,7 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
       radiusLimited: false,
       dispatchRadiusKm: null,
       taskPoolLabel: `${getRiderDispatchServiceCity(rider) || '目前縣市'}待接任務`,
-      apiVersion: 'rider-city-isolated-task-pool-v5250-rc1-test',
+      apiVersion: 'rider-city-isolated-task-pool-v5250-rc3-test',
       supportedWaitingStatuses: [
         ...UBEE_RIDER_PENDING_DISPATCH_STATUSES,
         'pending_schedule',
@@ -12178,11 +11812,8 @@ app.get('/api/rider/tasks', riderAuthMiddleware, async (req, res) => {
   } catch (err) {
     console.error('取得可接任務失敗:', err);
 
-    return res.status(500).json({
-      success: false,
-      message: '取得可接任務失敗',
-      error: err.message
-    });
+    if(err.message==='RIDER_POOL_CURSOR_INVALID')return res.status(400).json({success:false,code:'RIDER_POOL_CURSOR_INVALID',message:'任務池分頁已失效，請重新整理。'});
+    return res.status(503).json({success:false,code:'RIDER_POOL_UNAVAILABLE',message:'任務池未完整同步，請稍後重試。'});
   }
 });
 
@@ -12247,7 +11878,7 @@ app.get('/api/rider/stack-candidates', riderAuthMiddleware, async (req, res) => 
     }
 
     const snap = await db.collection('orders')
-      .where('status', '==', 'pending_dispatch')
+      .where('status', 'in', UBEE_RIDER_PENDING_DISPATCH_STATUSES)
       .limit(200)
       .get();
 
@@ -12313,38 +11944,14 @@ app.get('/api/rider/stack-candidates', riderAuthMiddleware, async (req, res) => 
 
 // =====================================================
 // UBee 預約任務：騎士身分解析
-// - 有 Firebase Bearer Token 時，以 Token 的 riderDocId 為唯一可信來源。
-// - 相容模式才回退到 phone / riderId / lineUserId。
+// - 只接受 middleware 驗證的 riderDocId 與正式騎士文件；禁止以請求身分回退。
 // =====================================================
-async function resolveScheduleRiderForRequest(req, source = {}) {
-  if (req?.riderAuth?.riderDocId) {
-    const riderDoc = await db
-      .collection(RIDER_V2_COLLECTIONS.riders)
-      .doc(String(req.riderAuth.riderDocId).trim())
-      .get();
-
-    if (!riderDoc.exists) {
-      return { ok:false, statusCode:404, message:'找不到小U資料。' };
-    }
-
-    const rider = riderDoc.data() || {};
-
-    if (isBlockedRiderData(rider)) {
-      return { ok:false, statusCode:403, message:'此小U帳號目前無法使用。' };
-    }
-
-    if (!isApprovedRiderData(rider)) {
-      return { ok:false, statusCode:403, message:'小U尚未審核通過。' };
-    }
-
-    return {
-      ok:true,
-      riderDoc,
-      rider:{ id:riderDoc.id, ...rider },
-    };
-  }
-
-  return findApprovedRiderForApi(source || {});
+async function resolveScheduleRiderForRequest(req){
+  const id=String(req?.riderAuth?.riderDocId||'');const doc=req?.riderTrustedDocument;
+  if(!id||!doc?.exists||doc.id!==id)return {ok:false,statusCode:401,message:'須以已驗證的正式小U身分操作。'};
+  const rider=doc.data()||{};
+  if(!isApprovedRiderData(rider)||isBlockedRiderData(rider))return {ok:false,statusCode:403,message:'小U資格目前無法使用。'};
+  return {ok:true,riderDoc:doc,rider:{id:doc.id,...rider}};
 }
 
 // =====================================================
@@ -12406,8 +12013,8 @@ async function sendScheduledRiderReminder(
         webpush.sendNotification(
           rider.webPushSubscription,
           JSON.stringify({
-            title,
-            body,
+            title: "UBee Driver",
+            body: "預約任務狀態更新，請開啟騎士端查看。",
             type: 'UBEE_RIDER_INBOX',
             category: '預約',
             notificationId: String(inboxResult?.notificationId || ''),
@@ -12548,7 +12155,7 @@ async function releaseScheduledReservation(
 
 let scheduledMaintenanceRunning = false;
 let scheduledMaintenanceLastCompletedAtMs = 0;
-let scheduledMaintenanceCursor = null;
+let scheduledMaintenanceBacklog=false;
 
 async function maintainScheduledOrders() {
   if (scheduledMaintenanceRunning) {
@@ -12556,9 +12163,12 @@ async function maintainScheduledOrders() {
   }
 
   scheduledMaintenanceRunning = true;
-
+  const checkpoint=db.collection('riderOperationalMaintenance').doc('scheduled-orders-v2');
+  const lease=crypto.randomUUID();let acquired=false;
   try {
     const nowMs = Date.now();
+    const state=await db.runTransaction(async tx=>{const doc=await tx.get(checkpoint);const v=doc.data()||{};if(Number(v.leaseUntilMs||0)>nowMs)return null;tx.set(checkpoint,{lease,leaseUntilMs:nowMs+10*60*1000},{merge:true});return {cursor:String(v.cursor||'')};});
+    if(!state)return;acquired=true;
 
     let query = db
         .collection('orders')
@@ -12571,12 +12181,12 @@ async function maintainScheduledOrders() {
             'scheduled_confirmed',
           ]
         )
-        .limit(120);
-    if(scheduledMaintenanceCursor) query=query.startAfter(scheduledMaintenanceCursor);
+        .orderBy(admin.firestore.FieldPath.documentId()).limit(120);
+    if(state.cursor)query=query.startAfter(state.cursor);
     const snap=await query.get();
-    scheduledMaintenanceCursor=snap.docs.length===120?snap.docs[snap.docs.length-1]:null;
-
     for (const doc of snap.docs) {
+      // Do not continue processing a lost lease. Resume from the last committed checkpoint after failure.
+      if(Date.now()-nowMs>8*60*1000)throw Error('SCHEDULE_MAINTENANCE_LEASE_TIME');
       const order = {
         id: doc.id,
         ...doc.data(),
@@ -12632,21 +12242,8 @@ async function maintainScheduledOrders() {
           nowMs >= confirmDueAtMs &&
           order.scheduleConfirmationRequired !== true
         ) {
-          await db
-            .collection('orders')
-            .doc(doc.id)
-            .set(
-              {
-                scheduleConfirmationRequired: true,
-                scheduleConfirmationRequestedAtMs:
-                  nowMs,
-                scheduleConfirmationRequestedAt:
-                  admin.firestore.FieldValue.serverTimestamp(),
-                updatedAt:
-                  admin.firestore.FieldValue.serverTimestamp(),
-              },
-              { merge: true }
-            );
+          const marked=await db.runTransaction(async tx=>{const fresh=await tx.get(doc.ref);const v=fresh.data()||{};if(!fresh.exists||v.status!=='scheduled_reserved'||v.scheduleConfirmationRequired===true||Number(v.scheduleReservedAtMs||0)!==Number(order.scheduleReservedAtMs||0)||String(v.reservedRiderDocId||'')!==String(order.reservedRiderDocId||''))return false;tx.set(doc.ref,{scheduleConfirmationRequired:true,scheduleConfirmationRequestedAtMs:nowMs,scheduleConfirmationRequestedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});return true;});
+          if(!marked)continue;
 
           await sendScheduledRiderReminder(
             order.reservedRiderDocId,
@@ -12741,20 +12338,21 @@ async function maintainScheduledOrders() {
       }
     }
     // 僅成功完成整輪維護才記錄時間；失敗時讓下一次請求立即重試。
-    scheduledMaintenanceLastCompletedAtMs = Date.now();
+    const nextCursor=snap.docs.length===120?snap.docs.at(-1).id:'';
+    await db.runTransaction(async tx=>{const doc=await tx.get(checkpoint);if(doc.data()?.lease!==lease)throw Error('SCHEDULE_MAINTENANCE_LEASE_LOST');tx.set(checkpoint,{cursor:nextCursor,lease:'',leaseUntilMs:0,lastCompletedAtMs:Date.now()},{merge:true});});
+    acquired=false;scheduledMaintenanceBacklog=Boolean(nextCursor);scheduledMaintenanceLastCompletedAtMs=Date.now();
   } catch (error) {
     console.error(
       'UBee 預約任務維護失敗：',
       error
     );
   } finally {
+    if(acquired)await db.runTransaction(async tx=>{const doc=await tx.get(checkpoint);if(doc.data()?.lease===lease)tx.set(checkpoint,{lease:'',leaseUntilMs:0},{merge:true});}).catch(()=>{});
     scheduledMaintenanceRunning = false;
   }
 }
 
-setInterval(() => {
-  maintainScheduledOrders().catch(() => {});
-}, 5 * 60 * 1000).unref?.();
+setInterval(()=>{if(Date.now()-scheduledMaintenanceLastCompletedAtMs>=(scheduledMaintenanceBacklog?15000:5*60*1000))maintainScheduledOrders().catch(()=>{});},15000).unref?.();
 
 
 function normalizeRiderDispatchPreferences(input = {}, rider = {}) {
@@ -12844,7 +12442,7 @@ app.get(
   riderAuthMiddleware,
   async (req, res) => {
     try {
-      const riderResult = await findApprovedRiderForApi(req.query || {});
+      const riderResult = await resolveScheduleRiderForRequest(req);
       if (!riderResult.ok) {
         return res.status(riderResult.statusCode).json({
           success: false,
@@ -12873,7 +12471,7 @@ app.post(
   riderAuthMiddleware,
   async (req, res) => {
     try {
-      const riderResult = await findApprovedRiderForApi(req.body || {});
+      const riderResult = await resolveScheduleRiderForRequest(req);
       if (!riderResult.ok) {
         return res.status(riderResult.statusCode).json({
           success: false,
@@ -12928,9 +12526,7 @@ app.get(
   async (req, res) => {
     try {
       const riderResult =
-        await findApprovedRiderForApi(
-          req.query || {}
-        );
+        await resolveScheduleRiderForRequest(req);
 
       if (!riderResult.ok) {
         return res
@@ -12981,9 +12577,7 @@ app.post(
   async (req, res) => {
     try {
       const riderResult =
-        await findApprovedRiderForApi(
-          req.body || {}
-        );
+        await resolveScheduleRiderForRequest(req);
 
       if (!riderResult.ok) {
         return res
@@ -13058,7 +12652,7 @@ app.get(
   riderAuthMiddleware,
   async (req, res) => {
     try {
-      await maintainScheduledOrders();
+      if(Date.now()-scheduledMaintenanceLastCompletedAtMs>5*60*1000)maintainScheduledOrders().catch(()=>{});
 
       const riderResult =
         await resolveScheduleRiderForRequest(
@@ -13089,15 +12683,7 @@ app.get(
         ['reservedRiderPhone', identity.phone],
       ].filter(([, value]) => String(value || '').trim());
 
-      const snapshots = await Promise.all(
-        queryPairs.map(([field, value]) =>
-          db.collection('orders')
-            .where(field, '==', value)
-            .limit(50)
-            .get()
-            .catch(() => null)
-        )
-      );
+      const snapshots=await Promise.all(queryPairs.map(async([field,value])=>{let cursor=null;const docs=[];for(let page=0;page<40;page++){let q=db.collection('orders').where(field,'==',value).where('status','in',['scheduled_reserved','scheduled_confirmed']);if(cursor)q=q.startAfter(cursor);const snap=await q.limit(100).get();docs.push(...snap.docs);if(snap.docs.length<100)return {docs};cursor=snap.docs.at(-1);}throw Error('SCHEDULE_QUERY_INCOMPLETE');}));
 
       const byId = new Map();
       snapshots.forEach(snap => {
@@ -13112,6 +12698,7 @@ app.get(
 
       const scheduledOrders =
         Array.from(byId.values())
+          .filter(order => isReservationOwnedByRider(order,identity))
           .filter(order =>
             [
               'scheduled_reserved',
@@ -13154,7 +12741,7 @@ app.get(
 const LIFECYCLE_RIDER_MUTATION_ROUTES = new Set(['reserve-order','confirm-scheduled-order','cancel-scheduled-reservation','accept-order','accept-stack-order','cancel-accepted-order','update-order-status']);
 function lifecycleRiderReceiptRef(riderDocId,key){return db.collection('lifecycle_rider_operations').doc(crypto.createHash('sha256').update(JSON.stringify([riderDocId,key])).digest('hex'));}
 function lifecycleRiderOperation(req){
-  const key=String(req.body?.lifecycleOperationKey||'');if(!key)return null;
+  const key=String(req.body?.lifecycleOperationKey||'');if(!key)throw Error('RIDER_OPERATION_INVALID');
   const riderDocId=String(req.riderAuth?.riderDocId||'');
   const route=String(req.lifecycleOperationRoute||req.path||'').split('/').pop();
   const orderId=String(req.body?.orderId||'').trim().toUpperCase();
@@ -13358,7 +12945,7 @@ app.post(
 
           if (
             !startMs ||
-            startMs <= Date.now()
+            startMs <= Date.now()+UBEE_SCHEDULE_EMERGENCY_BEFORE_MS
           ) {
             throw new Error(
               'ORDER_SCHEDULE_EXPIRED'
@@ -13565,10 +13152,7 @@ app.post(
         const reservedRiderId=String(order.reservedRiderId||'').trim();
         const reservedPhone=String(order.reservedRiderPhone||'').trim();
 
-        const belongs=
-          (reservedDocId && reservedDocId===identity.riderDocId) ||
-          (reservedRiderId && reservedRiderId===identity.riderId) ||
-          (reservedPhone && reservedPhone===identity.phone);
+        const belongs=isReservationOwnedByRider(order,identity);
 
         if(!belongs){
           throw new Error('NOT_RESERVED_RIDER');
@@ -13984,6 +13568,7 @@ app.get('/api/rider/current-order', riderAuthMiddleware, async (req, res) => {
       'arrived_pickup',
       'picked_up',
       'going_to_dropoff',
+      'heading_to_dropoff',
       'arrived_dropoff',
     ];
 
@@ -14095,7 +13680,7 @@ app.get('/api/rider/current-order', riderAuthMiddleware, async (req, res) => {
     }
 
     const recoveryOrders = Array.from(recoveryOrdersById.values());
-
+    if(recoveryOrders.filter(o=>String(o.stackRole||'').toUpperCase()!=='QUEUED').length>1)return res.status(409).json({success:false,code:'RIDER_RECOVERY_MULTIPLE_ACTIVE',message:'目前有多筆進行中任務需調度中心核對。'});
     const found =
       recoveryOrders.find(order =>
         String(order.stackRole || '').trim().toUpperCase() === 'CURRENT'
@@ -14267,11 +13852,7 @@ app.get('/api/rider/summary', riderAuthMiddleware, async (req, res) => {
     // ==============================
     // 1. 驗證騎士身分
     // ==============================
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -15232,6 +14813,14 @@ function getFinanceJkoAmounts(order = {}) {
   };
 }
 
+function buildRiderCompletionFinance(order={}){
+  const cash=isCashPaymentOrder(order);const riderIncome=getCanonicalOrderRiderIncome(order);
+  const advancePayment=Math.max(0,Math.round(Number(getOrderAdvancePaymentAmount(order)||0)));
+  const customerTotal=Math.max(0,Math.round(Number(getOrderCustomerPayableTotal(order)||0)));
+  const settlement=cash?getFinanceCashAmounts(order):getFinanceJkoAmounts(order);
+  const cashDueToPlatform=cash?settlement.cashDueToPlatform:0;
+  return {version:'rider-completion-finance-v1',riderIncome,advancePayment,customerTotal,cashDueToPlatform,isCashOrder:cash,settlementStatus:String(order.settlementStatus||''),cashRemittanceStatus:String(order.cashRemittanceStatus||''),reconciliationRequired:riderIncome!==settlement.riderIncome,settlementRiderIncome:settlement.riderIncome};
+}
 function getFinanceCashAmounts(order = {}) {
   const customerTotal =
     getOrderCustomerPayableTotal(order);
@@ -17312,11 +16901,7 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
     // ==============================
     // 1. 驗證騎士身分
     // ==============================
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -17796,6 +17381,7 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
 
           estimatedRiderIncome:
             riderIncome,
+          riderCompletionFinance:buildRiderCompletionFinance(order),
 
           shareableTaskSubtotal:
             Math.max(0, Math.round(Number(order.shareableTaskSubtotal || 0))),
@@ -18045,7 +17631,7 @@ app.get('/api/rider/completed-orders/:orderId', riderAuthMiddleware, async (req,
     }
 
     const { lineUserId, phone, riderId } = req.query || {};
-    const riderResult = await findApprovedRiderForApi({ lineUserId, phone, riderId });
+    const riderResult = await resolveScheduleRiderForRequest(req);
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({ success:false, message:riderResult.message });
     }
@@ -18072,7 +17658,7 @@ app.get('/api/rider/completed-orders/:orderId', riderAuthMiddleware, async (req,
     }
 
     const directBelongs = isOrderBelongsToRider(order, identity);
-    const legacyBelongs = !!identity.lineUserId && [order.riderId, order.driverId]
+    const legacyBelongs = !order.riderDocId && !!identity.lineUserId && [order.riderId, order.driverId]
       .map(value => String(value || '').trim())
       .includes(identity.lineUserId);
     if (!directBelongs && !legacyBelongs) {
@@ -18146,6 +17732,7 @@ app.get('/api/rider/completed-orders/:orderId', riderAuthMiddleware, async (req,
 
         riderIncome,
         estimatedRiderIncome:riderIncome,
+        riderCompletionFinance:buildRiderCompletionFinance(order),
         riderBaseIncome:Math.max(0, Math.round(Number(order.riderBaseIncome || 0))),
         riderBaseIncomeBeforeGuarantee:Math.max(0, Math.round(Number(order.riderBaseIncomeBeforeGuarantee || order.riderIncomeBeforeGuarantee || 0))),
         riderIncomeBeforeGuarantee:Math.max(0, Math.round(Number(order.riderIncomeBeforeGuarantee || order.riderBaseIncomeBeforeGuarantee || 0))),
@@ -21446,11 +21033,7 @@ app.post(
       ).trim().toUpperCase();
 
       const riderResult =
-        await findApprovedRiderForApi({
-          lineUserId: req.body?.lineUserId,
-          phone: req.body?.phone,
-          riderId: req.body?.riderId,
-        });
+        await resolveScheduleRiderForRequest(req);
 
       if (!riderResult.ok) {
         return res
@@ -21955,23 +21538,7 @@ const riders = {};
 // ============================================================
 app.post('/api/rider/profile-photo/commit', riderAuthMiddleware, async (req, res) => {
   try {
-    // Token 過渡期相容：
-    // 1. 有 Bearer Token 時，只信任 Token 內 riderDocId。
-    // 2. RIDER_AUTH_ENFORCE=false 且目前沒有 Token 時，才允許沿用既有手機登入 phone。
-    // 3. RIDER_AUTH_ENFORCE=true 時，riderAuthMiddleware 會在抵達此處前直接擋下無 Token 請求。
-    const tokenPhone = normalizePhone(req.riderAuth?.riderDocId || '');
-    const bodyPhone = normalizePhone(req.body?.phone || '');
-
-    if (tokenPhone && bodyPhone && tokenPhone !== bodyPhone) {
-      return res.status(403).json({
-        success:false,
-        code:'RIDER_IDENTITY_MISMATCH',
-        message:'登入身分與補件資料不一致，請重新登入後再試。'
-      });
-    }
-
-    const phone = tokenPhone || (!RIDER_AUTH_ENFORCE ? bodyPhone : '');
-
+    const phone=normalizePhone(req.riderAuth?.phone||'');
     if (!/^09\d{8}$/.test(phone)) {
       return res.status(401).json({
         success:false,
@@ -22004,13 +21571,13 @@ app.post('/api/rider/profile-photo/commit', riderAuthMiddleware, async (req, res
     const profilePhoto={
       ...validated.profilePhoto,
       source:'existing_rider_supplement',
-      authSource:tokenPhone?'firebase_bearer':'compat_phone_session',
+      authSource:'firebase_bearer',
       photoAuthenticityDeclared:req.body?.photoAuthenticityDeclared===true ? true : null,
       photoAuthenticityDeclaredAtMs:req.body?.photoAuthenticityDeclared===true ? nowMs : null,
       photoAuthenticityDeclarationVersion:String(req.body?.declarationVersion||'legacy-missing'),
       updatedAtMs:nowMs
     };
-    const riderRef=db.collection(RIDER_V2_COLLECTIONS.riders).doc(phone);
+    const riderRef=db.collection(RIDER_V2_COLLECTIONS.riders).doc(req.riderAuth.riderDocId);
     const riderDoc=await riderRef.get();
     if(!riderDoc.exists) return res.status(404).json({success:false,message:'找不到正式小U資料，無法更新大頭照。'});
     await riderRef.set({profilePhoto,profilePhotoUpdatedAtMs:nowMs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
@@ -22034,24 +21601,16 @@ app.post('/api/rider/profile-photo/commit', riderAuthMiddleware, async (req, res
 // 2026-09-25｜Rider Profile Photo UI V4.3.4
 // 正式小U本人查看大頭照：回傳短效 Signed URL，不將 Storage 改成公開讀取。
 // - 有 Firebase Bearer Token 時，只信任 Token riderDocId。
-// - RIDER_AUTH_ENFORCE=false 過渡期才允許以目前手機登入 phone 讀取本人照片。
+// - 僅使用已驗證的正式小U資料。
 // ============================================================
 app.get('/api/rider/profile-photo/view', riderAuthMiddleware, async (req, res) => {
   try {
-    const tokenPhone=normalizePhone(req.riderAuth?.riderDocId||'');
-    const queryPhone=normalizePhone(req.query?.phone||'');
-
-    if(tokenPhone&&queryPhone&&tokenPhone!==queryPhone){
-      return res.status(403).json({success:false,code:'RIDER_IDENTITY_MISMATCH',message:'登入身分與大頭照資料不一致。'});
-    }
-
-    const phone=tokenPhone||(!RIDER_AUTH_ENFORCE?queryPhone:'');
+    const phone=normalizePhone(req.riderAuth?.phone||'');
     if(!/^09\d{8}$/.test(phone)){
       return res.status(401).json({success:false,code:'RIDER_IDENTITY_REQUIRED',message:'目前無法確認小U登入身分，請重新登入後再試。'});
     }
 
-    const found=await findRiderDocumentV2First({phone});
-    const riderDoc=found?.riderDoc||null;
+    const riderDoc=req.riderTrustedDocument;
     if(!riderDoc||!riderDoc.exists){
       return res.status(404).json({success:false,message:'找不到正式小U資料。'});
     }
@@ -22094,26 +21653,7 @@ app.get('/api/rider/profile-photo/view', riderAuthMiddleware, async (req, res) =
 app.get('/api/rider/credential-summary', riderAuthMiddleware, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
-    let riderDoc = null;
-
-    if (req.riderAuth?.riderDocId) {
-      const candidate = await db
-        .collection(RIDER_V2_COLLECTIONS.riders)
-        .doc(String(req.riderAuth.riderDocId || '').trim())
-        .get();
-      if (candidate.exists) riderDoc = candidate;
-    }
-
-    if (!riderDoc) {
-      const resolved = await findApprovedRiderForApi(req.query || {});
-      if (!resolved.ok) {
-        return res.status(resolved.statusCode || 403).json({
-          success:false,
-          message:resolved.message || '小U身分驗證失敗。',
-        });
-      }
-      riderDoc = resolved.riderDoc;
-    }
+    const riderDoc=req.riderTrustedDocument;
 
     if (!riderDoc?.exists) {
       return res.status(404).json({ success:false, message:'找不到小U資料。' });
@@ -22279,29 +21819,7 @@ function serializeRiderPublicProfile(rider = {}) {
   };
 }
 
-async function resolveAuthenticatedRiderForExperience(req, source = {}) {
-  if (req?.riderAuth?.riderDocId) {
-    const riderDocId = String(req.riderAuth.riderDocId || '').trim();
-    if (riderDocId) {
-      const riderDoc = await db
-        .collection(RIDER_V2_COLLECTIONS.riders)
-        .doc(riderDocId)
-        .get();
-
-      if (riderDoc.exists) {
-        const rider = riderDoc.data() || {};
-        if (isBlockedRiderData(rider)) {
-          return { ok:false, statusCode:403, message:'此小U帳號目前無法使用。' };
-        }
-        if (!isApprovedRiderData(rider)) {
-          return { ok:false, statusCode:403, message:'小U尚未審核通過。' };
-        }
-        return { ok:true, riderDoc, rider:{ id:riderDoc.id, ...rider } };
-      }
-    }
-  }
-  return findApprovedRiderForApi(source || {});
-}
+async function resolveAuthenticatedRiderForExperience(req){return resolveScheduleRiderForRequest(req);}
 
 async function loadRiderExperienceOrders(identity = {}, maxPerIdentity = 220) {
   const map = new Map();
@@ -25617,6 +25135,11 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       });
     }
 
+    const submittedEntries=[...Object.entries(documents),...(requestedProfilePhoto?[['profilePhoto',requestedProfilePhoto]]:[])];
+    if(submittedEntries.length && submittedEntries.every(([key,item])=>{
+      const existing=key==='profilePhoto'?application.profilePhoto:application.documents?.[key];
+      return existing?.storagePath && existing.storagePath===item?.storagePath && ['pending','approved'].includes(String(existing.reviewStatus||'').toLowerCase()) && Number(existing.resubmittedAtMs||0)>0;
+    }))return res.json({success:true,message:'補件已收到，請查看最新審核進度。',documents:serializeRiderApplicationDocumentsForClient(application)});
     const currentSummary = summarizeRiderApplicationDocuments(application);
     const allowedKeys = currentSummary.documents
       .filter(
@@ -25750,101 +25273,56 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       };
     }
 
-    // 照片補件只在管理端明確標記為 needs_supplement 時才可寫入。
-    // 使用交易防止審核人員在拍照期間已核准／變更狀態後舊請求覆蓋新照片。
-    if (profilePhotoResult?.ok) {
-      let photoConflict=false;
-      await db.runTransaction(async tx=>{
-        const latest=await tx.get(applicationDoc.ref);
-        const current=latest.exists ? (latest.data() || {}) : {};
-        if (!latest.exists || String(current.profilePhoto?.reviewStatus || '').toLowerCase()!=='needs_supplement' ||
-            ['approved','training','active','rejected'].includes(String(current.status || '').toLowerCase())) {
-          photoConflict=true;
-          return;
+    // 原子更新逐項證件與整體審核狀態；不可讓舊請求覆蓋管理端新審核。
+    const projected={...application,documents:{...(application.documents||{})}};
+    for(const key of Object.keys(validation.documents))projected.documents[key]=update[`documents.${key}`];
+    if(profilePhotoResult?.ok)projected.profilePhoto=update.profilePhoto;
+    // Explicit pending state must not inherit historical overall approval.
+    if(Object.keys(validation.documents).length){
+      projected.documentReviewStatus='pending';
+      for(const item of currentSummary.documents){
+        const key=item.documentKey;
+        if(validation.documents[key]||item.reviewStatus!=='approved'||!projected.documents[key]?.storagePath)continue;
+        if(String(projected.documents[key].reviewStatus||'').toLowerCase()!=='approved'){
+          projected.documents[key]={...projected.documents[key],reviewStatus:'approved'};
+          update[`documents.${key}.reviewStatus`]='approved';
         }
-        tx.update(applicationDoc.ref,update);
-      });
-      if (photoConflict) return res.status(409).json({success:false,code:'PHOTO_SUPPLEMENT_REVIEW_CHANGED',message:'大頭照審核狀態已變更，請重新整理申請進度。'});
-    } else {
-      await applicationDoc.ref.update(update);
-    }
-    let freshDoc = await applicationDoc.ref.get();
-    let freshApplication = freshDoc.data() || {};
-    const freshSummary = summarizeRiderApplicationDocuments(freshApplication);
-    const photoStillNeedsSupplement =
-      freshApplication.profilePhotoRequired === true &&
-      String(freshApplication.profilePhoto?.reviewStatus || '').toLowerCase() === 'needs_supplement';
-    const anySupplementOutstanding = freshSummary.hasSupplementRequest || photoStillNeedsSupplement;
-
-    await applicationDoc.ref.set(
-      {
-        status: anySupplementOutstanding
-          ? 'needs_supplement'
-          : 'under_review',
-        reviewStatus: anySupplementOutstanding
-          ? 'needs_supplement'
-          : 'under_review',
-        documentReviewStatus: freshSummary.hasSupplementRequest
-          ? 'needs_supplement'
-          : freshSummary.allApproved ? 'approved' : 'pending',
-        lifecycleStatus: maintenanceActive
-          ? RIDER_V4_LIFECYCLE.RESTRICTED
-          : RIDER_V4_LIFECYCLE.UNDER_REVIEW,
-        approved: maintenanceActive,
-        canAcceptOrders: false,
-        supplementReason: [
-          ...freshSummary.documents
-            .filter(item => item.reviewStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT)
-            .map(item => `${item.label}：${item.reviewReason}`),
-          ...(photoStillNeedsSupplement
-            ? [`小U大頭照：${cleanText(freshApplication.profilePhoto?.reviewReason || '',500)}`]
-            : []),
-        ].join('\n'),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAtMs: Date.now(),
-      },
-      { merge: true }
-    );
-
-    freshDoc = await applicationDoc.ref.get();
-    freshApplication = freshDoc.data() || {};
-
-    if (maintenanceActive) {
-      const officialRiderDoc =
-        await getOfficialRiderDocumentForApplication(freshApplication, phone);
-      if (officialRiderDoc) {
-        await officialRiderDoc.ref.set(
-          {
-            status: 'restricted',
-            lifecycleStatus: RIDER_V4_LIFECYCLE.RESTRICTED,
-            canAcceptOrders: false,
-            online: false,
-            acceptingOrders: false,
-            credentialReviewRequired: true,
-            credentialReviewSubmittedAt:
-              admin.firestore.FieldValue.serverTimestamp(),
-            credentialReviewSubmittedAtMs: nowMs,
-            pendingCompulsoryInsuranceExpiryDate: includesInsurance
-              ? compulsoryInsuranceExpiryDate
-              : String(
-                  officialRiderDoc.data()?.pendingCompulsoryInsuranceExpiryDate ||
-                  ''
-                ).trim(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAtMs: nowMs,
-          },
-          { merge: true }
-        );
-        try {
-          const refreshedOfficialRiderDoc = await officialRiderDoc.ref.get();
-          riders[officialRiderDoc.id] = {
-            id: refreshedOfficialRiderDoc.id,
-            ...(refreshedOfficialRiderDoc.data() || {}),
-          };
-        } catch (_) {}
       }
     }
+    const freshSummary=summarizeRiderApplicationDocuments(projected);
+    const photoStillNeedsSupplement=projected.profilePhotoRequired===true&&String(projected.profilePhoto?.reviewStatus||'').toLowerCase()==='needs_supplement';
+    const outstanding=freshSummary.hasSupplementRequest||photoStillNeedsSupplement;
+    Object.assign(update,{
+      status:outstanding?'needs_supplement':'under_review',reviewStatus:outstanding?'needs_supplement':'under_review',
+      documentReviewStatus:freshSummary.hasSupplementRequest?'needs_supplement':freshSummary.allApproved?'approved':'pending',
+      lifecycleStatus:maintenanceActive?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,
+      approved:maintenanceActive,canAcceptOrders:false,
+      supplementReason:[...freshSummary.documents.filter(x=>x.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(x=>`${x.label}：${x.reviewReason}`),...(photoStillNeedsSupplement?[`小U大頭照：${cleanText(projected.profilePhoto?.reviewReason||'',500)}`]:[])].join('\n')
+    });
+    let conflict=false,officialRiderRef=null;
+    const officialPhone=normalizePhone(application.phone||application.riderId||phone);
+    if(maintenanceActive&&/^09\d{8}$/.test(officialPhone))officialRiderRef=db.collection(RIDER_V2_COLLECTIONS.riders).doc(officialPhone);
+    await db.runTransaction(async tx=>{
+      const latest=await tx.get(applicationDoc.ref);conflict=false;
+      if(!latest.exists||!latest.updateTime?.isEqual(applicationDoc.updateTime)){conflict=true;return;}
+      const official=officialRiderRef?await tx.get(officialRiderRef):null;
+      if(official?.exists && ['SUSPENDED','BANNED','REJECTED'].includes(String(official.data()?.lifecycleStatus||official.data()?.status||'').toUpperCase())){conflict=true;return;}
+      tx.update(applicationDoc.ref,update);
+      if(official?.exists){
+        tx.set(officialRiderRef,{
+          status:'restricted',lifecycleStatus:RIDER_V4_LIFECYCLE.RESTRICTED,canAcceptOrders:false,online:false,acceptingOrders:false,
+          credentialReviewRequired:true,credentialReviewSubmittedAt:admin.firestore.FieldValue.serverTimestamp(),credentialReviewSubmittedAtMs:nowMs,
+          pendingCompulsoryInsuranceExpiryDate:includesInsurance?compulsoryInsuranceExpiryDate:String(official.data()?.pendingCompulsoryInsuranceExpiryDate||'').trim(),
+          updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs
+        },{merge:true});
+      }
+    });
+    if(conflict)return res.status(409).json({success:false,code:'SUPPLEMENT_REVIEW_CHANGED',message:'審核狀態已變更，請重新整理申請進度。'});
+    const freshDoc=await applicationDoc.ref.get();
+    const freshApplication=freshDoc.data()||{};
+    if(officialRiderRef){try{const official=await officialRiderRef.get();if(official.exists)riders[official.id]={id:official.id,...official.data()};}catch(error){console.warn('小U補件快取同步失敗',error?.message);}}
 
+    try {
     await writeRiderApplicationReviewEvent({
       application: freshApplication,
       type: 'supplement_submitted',
@@ -25857,6 +25335,8 @@ app.post('/api/rider/application-supplement', async (req, res) => {
         credentialMaintenance: maintenanceActive,
       },
     });
+    }catch(error){console.warn("小U補件已保存，審核事件寫入失敗",error?.message);}
+    try {
     await notifyRiderApplicationReviewUpdate(
       freshApplication,
       'supplement_submitted',
@@ -25869,6 +25349,8 @@ app.post('/api/rider/application-supplement', async (req, res) => {
         credentialMaintenance: maintenanceActive,
       }
     );
+
+    }catch(error){console.warn("小U補件已保存，申請通知失敗",error?.message);}
 
     try {
       if (LINE_ADMIN_GROUP_ID) {
@@ -25990,6 +25472,7 @@ app.get('/api/rider/application-status', async (req, res) => {
           reviewReason: cleanText(application.profilePhoto?.reviewReason || '', 500),
           originalName: cleanText(application.profilePhoto?.originalName || '', 180),
           uploadedAtMs: Number(application.profilePhoto?.uploadedAtMs || 0),
+          reviewedAtMs: Number(application.profilePhoto?.reviewedAtMs || 0),
           resubmittedAtMs: Number(application.profilePhoto?.resubmittedAtMs || 0),
         } : null,
         documents: serializeRiderApplicationDocumentsForClient(application),
@@ -26102,6 +25585,7 @@ app.get('/api/rider/application-status', async (req, res) => {
           reviewReason: cleanText(application.profilePhoto?.reviewReason || '', 500),
           originalName: cleanText(application.profilePhoto?.originalName || '', 180),
           uploadedAtMs: Number(application.profilePhoto?.uploadedAtMs || 0),
+          reviewedAtMs: Number(application.profilePhoto?.reviewedAtMs || 0),
           resubmittedAtMs: Number(application.profilePhoto?.resubmittedAtMs || 0),
         } : null,
         documents: serializeRiderApplicationDocumentsForClient(application),
@@ -26213,18 +25697,7 @@ async function findApprovedRiderForApi(source = {}) {
 // ============================================================
 // UBee 小U營運管理系統 V4 API｜學習進度永久同步修正版
 // ============================================================
-async function getRiderV4ApiContext(req) {
-  if (req.riderAuth?.riderDocId) {
-    const found = await findRiderDocumentV2First({ riderId:req.riderAuth.riderDocId });
-    const riderDoc = found.riderDoc;
-    if (!riderDoc || !riderDoc.exists) return { ok:false, statusCode:404, message:'找不到小U資料。' };
-    const rider = { id:riderDoc.id, ...riderDoc.data() };
-    if (isBlockedRiderData(rider)) return { ok:false, statusCode:403, message:'此小U帳號目前無法使用。' };
-    if (!isApprovedRiderData(rider)) return { ok:false, statusCode:403, message:'小U尚未審核通過。' };
-    return { ok:true, riderDoc, rider };
-  }
-  return findApprovedRiderForApi({ ...(req.query || {}), ...(req.body || {}) });
-}
+async function getRiderV4ApiContext(req){return resolveScheduleRiderForRequest(req);}
 
 app.get('/api/rider/v4/bootstrap', riderAuthMiddleware, async (req, res) => {
   try {
@@ -26276,8 +25749,10 @@ app.get('/api/rider/terms/current',async(req,res)=>{
     if(idToken){
       const verified=await verifyRiderFirebaseIdToken(req);
       const claims=verified.ok ? (verified.decodedToken||{}) : {};
-      if(verified.ok && claims.role==='rider'){
-        riderDocId=String(claims.riderDocId||'').trim();
+      const candidate=String(claims.riderDocId||'').trim();
+      if(verified.ok&&claims.role==='rider'&&claims.riderAuthEpoch===RIDER_AUTH_EPOCH&&candidate&&verified.uid===buildRiderFirebaseUid(candidate)){
+        const doc=await db.collection(RIDER_V2_COLLECTIONS.riders).doc(candidate).get();
+        if(doc.exists&&isApprovedRiderData(doc.data())&&!isBlockedRiderData(doc.data()))riderDocId=candidate;
       }
     }
     // DRAFT 沒有正式同意紀錄，不依賴 Firestore；簽署端點仍要求有效小U Token。
@@ -27055,6 +26530,7 @@ function buildRiderApiIdentity(riderDoc, riderData = {}, source = {}) {
   };
 }
 
+function isReservationOwnedByRider(o={},identity={}){const doc=String(o.reservedRiderDocId||'').trim();if(doc)return doc===String(identity.riderDocId||'');const id=String(o.reservedRiderId||'').trim();if(id)return id===String(identity.riderId||'');const phone=normalizePhone(o.reservedRiderPhone||'');return !!phone&&phone===normalizePhone(identity.phone||'');}
 function isOrderBelongsToRider(order = {}, identity = {}) {
   if (!order || !identity) return false;
 
@@ -27064,7 +26540,7 @@ function isOrderBelongsToRider(order = {}, identity = {}) {
   const orderLineUserId = String(order.riderLineUserId || order.lineUserId || '').trim();
 
   if (identity.riderDocId && orderRiderDocId) return orderRiderDocId === identity.riderDocId;
-  if (identity.riderId && orderRiderId && orderRiderId === identity.riderId) return true;
+  if (orderRiderId) return !!identity.riderId && orderRiderId === identity.riderId;
   if (identity.phone && orderRiderPhone && orderRiderPhone === identity.phone) return true;
   if (identity.lineUserId && orderLineUserId && orderLineUserId === identity.lineUserId) return true;
 
@@ -27124,11 +26600,7 @@ app.post('/api/rider/status', riderAuthMiddleware, async (req, res) => {
       });
     }
 
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -27378,11 +26850,7 @@ app.post('/api/rider/location', riderAuthMiddleware, async (req, res) => {
     // 1. 驗證正式騎士身分
     // ==============================
     const riderResult =
-      await findApprovedRiderForApi({
-        phone,
-        riderId,
-        lineUserId,
-      });
+      await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res
@@ -28011,11 +27479,7 @@ app.post('/api/rider/safety-report', riderAuthMiddleware, async (req, res) => {
     // lineUserId
     // ==============================
     const riderResult =
-      await findApprovedRiderForApi({
-        phone,
-        riderId,
-        lineUserId,
-      });
+      await resolveScheduleRiderForRequest(req);
 
     if (!riderResult.ok) {
       return res
@@ -41175,24 +40639,13 @@ app.post('/api/rider/reject-order', riderAuthMiddleware, async (req,res)=>{
           lastRiderRejectedAt:admin.firestore.FieldValue.serverTimestamp(),
         },{merge:true});
       }
+      const statRef=db.collection('riderDispatchStats').doc(identity.riderId);
+      transaction.set(statRef,{riderId:identity.riderId,skippedOrders:admin.firestore.FieldValue.increment(1),lastSkippedAtMs:Date.now(),updatedAt:admin.firestore.FieldValue.serverTimestamp(),intelligenceVersion:UBEE_DISPATCH_INTELLIGENCE_VERSION},{merge:true});
+      transaction.set(db.collection('dispatchEvents').doc(crypto.createHash('sha256').update(JSON.stringify(['RIDER_REJECTED',safeOrderId,identity.riderDocId])).digest('hex')),{type:'RIDER_REJECTED',orderId:safeOrderId,riderId:identity.riderId,riderDocId:identity.riderDocId,source:String(source||'rider_reject'),createdAtMs:Date.now(),createdAt:admin.firestore.FieldValue.serverTimestamp(),intelligenceVersion:UBEE_DISPATCH_INTELLIGENCE_VERSION});
       return true;
     });
 
-    const nowMs=Date.now();
-    if(newlyRejected) await Promise.allSettled([
-      logDispatchEvent({
-        type:'RIDER_REJECTED',
-        orderId:safeOrderId,
-        riderId:identity.riderId,
-        riderDocId:identity.riderDocId,
-        source:String(source||'rider_reject'),
-        createdAtMs:nowMs,
-      }),
-      updateRiderDispatchStats(identity.riderId,{
-        skippedOrders:1,
-        lastSkippedAtMs:nowMs,
-      }),
-    ]);
+
 
     return res.json({
       success:true,
@@ -41211,33 +40664,8 @@ app.post('/api/rider/reject-order', riderAuthMiddleware, async (req,res)=>{
   }
 });
 
-// Level 4：騎士端輕量調度事件（目前只接受 SKIPPED）。
-// 失敗不得影響既有接單畫面流程。
-app.post('/api/rider/dispatch-event', riderAuthMiddleware, async (req, res) => {
-  try {
-    const { orderId, type, lineUserId, phone, riderId } = req.body || {};
-    const eventType = String(type || '').trim().toUpperCase();
-    if (!orderId || !['SKIPPED'].includes(eventType)) {
-      return res.status(400).json({ success:false, message:'調度事件資料不完整。' });
-    }
-    const riderResult = await findApprovedRiderForApi({ lineUserId, phone, riderId });
-    if (!riderResult.ok) {
-      return res.status(riderResult.statusCode || 403).json({ success:false, message:riderResult.message || '騎士身分驗證失敗。' });
-    }
-    const identity = buildRiderApiIdentity(riderResult.riderDoc, riderResult.rider || {}, { lineUserId, phone, riderId });
-    const nowMs = Date.now();
-    await Promise.allSettled([
-      logDispatchEvent({ type:'RIDER_SKIPPED', orderId:String(orderId).trim().toUpperCase(), riderId:identity.riderId, riderDocId:identity.riderDocId, createdAtMs:nowMs }),
-      updateRiderDispatchStats(identity.riderId, { skippedOrders:1, lastSkippedAtMs:nowMs }),
-    ]);
-    return res.json({ success:true });
-  } catch (error) {
-    console.warn('⚠️ Level4 騎士調度事件失敗：', error?.message || error);
-    return res.status(500).json({ success:false, message:'調度事件紀錄失敗。' });
-  }
-});
-
-
+// RC3: reject-order already writes its audit and counter in the transaction. No second client-supplied counter route.
+app.post('/api/rider/dispatch-event', riderAuthMiddleware, (req,res)=>res.status(410).json({success:false,code:'RIDER_CLIENT_UPDATE_REQUIRED',message:'請更新騎士端；拒單統計由正式拒單交易統一處理。'}));
 
 // ============================================================
 // Rider Task Control V1｜小U取消已接任務
@@ -41726,7 +41154,7 @@ app.post('/api/rider/accept-stack-order', riderAuthMiddleware, lifecycleRiderOpe
         throw new Error('RIDER_SELF_ORDER_BLOCKED');
       }
       if (isOrderSkippedForRider(candidate, identity)) throw new Error('RIDER_ALREADY_SKIPPED_ORDER');
-      if (String(candidate.status || '').trim() !== 'pending_dispatch') {
+      if (normalizeRiderPendingTaskStatus(candidate.status) !== 'pending_dispatch') {
         throw new Error('ORDER_ALREADY_ACCEPTED');
       }
       if (!isRiderVisibleDispatchOrder(candidate)) {
@@ -42449,403 +41877,8 @@ app.post('/api/rider/accept-order', riderAuthMiddleware, lifecycleRiderOperation
   }
 });
 
-// ===== 騎士取消／轉派 API =====
-// 取消的是「騎士承接」，不是取消客人的訂單。
-// 只有 accepted 狀態可以直接取消／轉派。
-// 成功後訂單退回 pending_dispatch，重新開放給其他騎士。
-app.post('/api/rider/transfer-order', riderAuthMiddleware, async (req, res) => {
-  try {
-    const {
-      orderId,
-      lineUserId,
-      phone,
-      riderId,
-      reason,
-    } = req.body || {};
-
-    if (!orderId) {
-      return res.status(400).json({
-        success: false,
-        message: '缺少訂單編號。',
-      });
-    }
-
-    const safeReason = String(reason || '')
-      .trim()
-      .slice(0, 120);
-
-    if (!safeReason) {
-      return res.status(400).json({
-        success: false,
-        message: '請選擇取消／轉派原因。',
-      });
-    }
-
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
-
-    if (!riderResult.ok) {
-      return res.status(riderResult.statusCode).json({
-        success: false,
-        message:
-          riderResult.message ||
-          '找不到可操作任務的騎士身分。',
-      });
-    }
-
-    const riderDoc = riderResult.riderDoc;
-    const rider = riderResult.rider || {};
-
-    const identity = buildRiderApiIdentity(
-      riderDoc,
-      rider,
-      {
-        lineUserId,
-        phone,
-        riderId,
-      }
-    );
-
-    const safeOrderId = String(orderId)
-      .trim()
-      .toUpperCase();
-
-    const orderRef = db
-      .collection('orders')
-      .doc(safeOrderId);
-
-    const riderRef = db
-      .collection(RIDER_V2_COLLECTIONS.riders)
-      .doc(riderDoc.id);
-
-    const nowMs = Date.now();
-
-    const redispatchPushCycleId =
-      buildDispatchPushCycleId(
-        safeOrderId
-      );
-    
-    let transferredOrder = null;
-
-    await db.runTransaction(async (transaction) => {
-      const orderDoc = await transaction.get(orderRef);
-
-      if (!orderDoc.exists) {
-        throw new Error('ORDER_NOT_FOUND');
-      }
-
-      const order = orderDoc.data() || {};
-
-      const currentStatus = String(
-        order.status || ''
-      ).trim();
-
-      if (!isOrderBelongsToRider(order, identity)) {
-        throw new Error('NOT_YOUR_ORDER');
-      }
-
-      if (currentStatus !== 'accepted') {
-        throw new Error('ORDER_ALREADY_STARTED');
-      }
-
-      const riderSkipKeys =
-        getRiderIdentityKeys(identity);
-
-      const transferUpdateData = {
-        status: 'pending_dispatch',
-        riderStatus: 'pending_dispatch',
-
-        previousRiderLineUserId:
-          identity.lineUserId || '',
-
-        previousRiderDocId:
-          identity.riderDocId || '',
-
-        previousRiderId:
-          identity.riderId || '',
-
-        previousRiderName:
-          rider.name ||
-          rider.riderName ||
-          '',
-
-        previousRiderPhone:
-          identity.phone ||
-          rider.phone ||
-          '',
-
-        transferReason: safeReason,
-
-        transferCount:
-          admin.firestore.FieldValue.increment(1),
-
-        transferRequestedAtMs: nowMs,
-
-        transferredAt:
-          admin.firestore.FieldValue.serverTimestamp(),
-
-        dispatchStartedAtMs: nowMs,
-
-        redispatchStartedAtMs: nowMs,
-
-        dispatchPushCycleId:
-          redispatchPushCycleId,
-
-        dispatchPushNotifiedRiderDocIds:
-          [],
-
-        dispatchPushStage:
-          'scheduled',
-        
-        dispatchUpdatedAt:
-          admin.firestore.FieldValue.serverTimestamp(),
-
-        riderId: '',
-        riderLineUserId: '',
-        riderDocId: '',
-        riderName: '',
-        riderPhone: '',
-
-        acceptedAt: null,
-
-        // 原承接小U的任務追蹤到此結束；保留最後位置供調度追溯。
-        riderTrackingStatus: 'stopped',
-        trackingEndedAtMs: nowMs,
-        trackingEndedAt: admin.firestore.FieldValue.serverTimestamp(),
-        trackingUpdatedAtMs: nowMs,
-        trackingUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        trackingStopReason: 'transferred',
-
-        // 轉派回待接狀態時清除上一位小U的 Live Tracking 即時判斷。
-        merchantTrackingPhase: 'waiting',
-        merchantTrackingGpsHealth: 'WAITING',
-        merchantTrackingRiskLevel: 'NORMAL',
-        merchantTrackingRiskReasons: [],
-        merchantTrackingStalled: false,
-        merchantTrackingDelayMinutes: 0,
-        merchantTrackingDelayLevel: 'NORMAL',
-        merchantTrackingBaselinePhase: '',
-        merchantTrackingBaselineMinutes: null,
-        merchantTrackingBaselineAtMs: null,
-        merchantGeofenceState: 'UNKNOWN',
-        merchantGeofenceDistanceMeters: null,
-        merchantLiveDistanceMeters: null,
-        merchantLiveDistanceKm: null,
-        merchantLiveDistanceText: '',
-        merchantLiveEtaSeconds: null,
-        merchantLiveEtaMinutes: null,
-        merchantLiveEtaText: '',
-        merchantLiveEtaAtMs: null,
-        merchantLiveRouteUpdatedAtMs: 0,
-
-        updatedAt:
-          admin.firestore.FieldValue.serverTimestamp(),
-
-        'statusTimes.transferred':
-          admin.firestore.FieldValue.serverTimestamp(),
-
-        ...getEtaPayloadByStatus('pending_dispatch'),
-      };
-
-      if (riderSkipKeys.length) {
-        transferUpdateData.skippedRiderIds =
-          admin.firestore.FieldValue.arrayUnion(
-            ...riderSkipKeys
-          );
-      }
-
-      transaction.update(
-        orderRef,
-        transferUpdateData
-      );
-
-      transaction.set(
-        riderRef,
-        {
-          busy: false,
-          currentOrderId: '',
-          lastActive: nowMs,
-
-          activeTrackingOrderId: '',
-          activeTrackingSessionId: '',
-          taskTrackingStatus: 'stopped',
-          taskTrackingUpdatedAtMs: nowMs,
-          taskTrackingUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          taskTrackingStopReason: 'transferred',
-
-          updatedAt:
-            admin.firestore.FieldValue.serverTimestamp(),
-        },
-        {
-          merge: true,
-        }
-      );
-
-      transferredOrder = {
-        ...order,
-
-        id: safeOrderId,
-
-        status: 'pending_dispatch',
-        riderStatus: 'pending_dispatch',
-
-        riderId: '',
-        riderLineUserId: '',
-        riderDocId: '',
-        riderName: '',
-        riderPhone: '',
-
-        acceptedAt: null,
-
-        previousRiderLineUserId:
-          identity.lineUserId || '',
-
-        previousRiderDocId:
-          identity.riderDocId || '',
-
-        previousRiderId:
-          identity.riderId || '',
-
-        previousRiderName:
-          rider.name ||
-          rider.riderName ||
-          '',
-
-        previousRiderPhone:
-          identity.phone ||
-          rider.phone ||
-          '',
-
-        transferReason: safeReason,
-
-        transferRequestedAtMs: nowMs,
-
-        dispatchStartedAtMs: nowMs,
-
-        redispatchStartedAtMs: nowMs,
-
-        dispatchPushCycleId:
-          redispatchPushCycleId,
-
-        dispatchPushNotifiedRiderDocIds:
-          [],
-
-        dispatchPushStage:
-          'scheduled',
-        
-        skippedRiderIds: Array.from(
-          new Set([
-            ...(
-              Array.isArray(order.skippedRiderIds)
-                ? order.skippedRiderIds
-                : []
-            ),
-            ...riderSkipKeys,
-          ])
-        ),
-      };
-    });
-
-    orders[safeOrderId] = transferredOrder;
-
-            try {
-      await startDispatchPushSequence(
-        transferredOrder,
-        redispatchPushCycleId
-      );
-
-      await orderRef.set(
-        {
-          redispatchPushSentAt:
-            admin.firestore.FieldValue
-              .serverTimestamp(),
-
-          redispatchPushCycleId:
-            redispatchPushCycleId,
-        },
-        {
-          merge: true,
-        }
-      );
-
-    } catch (pushErr) {
-      console.error(
-        '⚠️ 任務已成功轉派，但重新分段派單失敗：',
-        pushErr
-      );
-    }
-    
-    Promise.allSettled([
-      logDispatchEvent({
-        type:'RIDER_TRANSFERRED',
-        orderId:safeOrderId,
-        riderId:identity.riderId,
-        riderDocId:identity.riderDocId,
-        reason:safeReason,
-        createdAtMs:Date.now(),
-      }),
-      updateRiderDispatchStats(identity.riderId, { transferredOrders:1 }),
-      notifyMerchantOrderEventV3(transferredOrder, 'RIDER_TRANSFERRED', {
-        eventKey: `RIDER_TRANSFERRED_${Number(transferredOrder?.transferCount || 0) + 1}`,
-        reason: safeReason,
-      }),
-    ]).catch(()=>{});
-
-    return res.json({
-      success: true,
-
-      orderId: safeOrderId,
-
-      status: 'pending_dispatch',
-
-      order: transferredOrder,
-
-      message:
-        '已取消目前承接，任務正在轉派給其他騎士。',
-    });
-
-  } catch (error) {
-    console.error(
-      '❌ 騎士取消／轉派失敗：',
-      error
-    );
-
-    if (error.message === 'ORDER_NOT_FOUND') {
-      return res.status(404).json({
-        success: false,
-        message: '找不到此訂單。',
-      });
-    }
-
-    if (error.message === 'NOT_YOUR_ORDER') {
-      return res.status(403).json({
-        success: false,
-        message:
-          '此訂單不是你目前承接的任務。',
-      });
-    }
-
-    if (error.message === 'ORDER_ALREADY_STARTED') {
-      return res.status(409).json({
-        success: false,
-        message:
-          '任務已開始執行，不能直接取消／轉派。請改用安全中心回報 UBee。',
-      });
-    }
-
-    return res.status(500).json({
-      success: false,
-
-      message:
-        '取消／轉派失敗，請稍後再試。',
-
-      error: error.message,
-    });
-  }
-});
+// RC3: removed legacy transfer implementation; all current cancellation goes through cancel-accepted-order.
+app.post('/api/rider/transfer-order', riderAuthMiddleware, (req,res)=>res.status(410).json({success:false,code:'RIDER_CLIENT_UPDATE_REQUIRED',message:'舊版轉派已停止，請重新開啟最新版騎士端並使用取消接單。'}));
 
 // ===== UBee Rider 任務執行 V2.3 TRUE Dock Only API 協作層 =====
 // 本版後端狀態機不變；前端新增完成任務後 UI Reset，確保五大 Tab 與一般接單畫面恢復。
@@ -42873,6 +41906,7 @@ app.post(
     res.setHeader('Cache-Control', 'no-store');
     let newPhoto = null;
     let previousPhotoToDelete = null;
+    let commitAttempted=false;
     try {
       const safeOrderId = String(req.params.orderId || '').trim().toUpperCase();
       const stage = normalizeArrivalProofStage(req.body?.stage);
@@ -42883,16 +41917,12 @@ app.post(
       const trustedRiderDocId = String(req.riderAuth?.riderDocId || '').trim();
       const trustedRiderId = String(req.riderAuth?.riderId || '').trim();
       const trustedPhone = /^09\d{8}$/.test(trustedRiderDocId) ? trustedRiderDocId : '';
-      const riderResult = await findApprovedRiderForApi({
-        lineUserId: req.riderAuth ? '' : req.body?.lineUserId,
-        phone: trustedPhone || req.body?.phone,
-        riderId: trustedRiderId || req.body?.riderId,
-      });
+      const riderResult = await resolveScheduleRiderForRequest(req,{});
       if (!riderResult.ok) {
         return res.status(riderResult.statusCode).json({ success: false, message: riderResult.message || '找不到小U身分。' });
       }
 
-      const identity = buildRiderApiIdentity(riderResult.riderDoc, riderResult.rider || {}, req.body || {});
+      const identity = buildRiderApiIdentity(riderResult.riderDoc, riderResult.rider || {}, {});
       const orderRef = db.collection('orders').doc(safeOrderId);
       const orderDoc = await orderRef.get();
       if (!orderDoc.exists) return res.status(404).json({ success: false, message: '找不到此訂單。' });
@@ -42907,7 +41937,7 @@ app.post(
 
       let stopIndex = 0;
       if (stage === 'pickup') {
-        const allowed = new Set(['arrived_pickup', 'picked_up', 'going_to_dropoff', 'arrived_dropoff']);
+        const allowed = new Set(['arrived_pickup', 'picked_up', 'going_to_dropoff', 'heading_to_dropoff', 'arrived_dropoff']);
         if (!allowed.has(status)) {
           return res.status(409).json({ success: false, code: 'PICKUP_NOT_ARRIVED', message: '請先在騎士端確認已抵達任務／取件地點，再拍照回傳。' });
         }
@@ -42918,6 +41948,7 @@ app.post(
         stopIndex = Math.max(0, Math.round(Number(order.currentDeliveryStopIndex || 0)));
       }
 
+      if(Number(req.body?.stopIndex)!==stopIndex||String(order.stackRole||'').toUpperCase()==='QUEUED'||lifecycleHandoverBlocked(order))return res.status(409).json({success:false,message:'任務或站點已變更，請重新核對。'});
       if (!TASK_EXECUTION_STORAGE_BUCKET) {
         return res.status(500).json({ success: false, message: '到場照片儲存空間尚未設定。' });
       }
@@ -42925,7 +41956,7 @@ app.post(
       const sha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
       const extension = taskExecutionPhotoExtension(req.file.mimetype, req.file.originalname);
       const key = getArrivalProofKey(stage, stopIndex);
-      const storagePath = `arrival-photo-proofs/${safeOrderId}/${key}/${identity.riderId || identity.riderDocId}/${Date.now()}-${sha256.slice(0, 16)}.${extension}`;
+      const storagePath = `arrival-photo-proofs/${safeOrderId}/${key}/${identity.riderId || identity.riderDocId}/${crypto.randomUUID()}-${sha256.slice(0, 16)}.${extension}`;
       const file = bucket.file(storagePath);
       await file.save(req.file.buffer, {
         resumable: false,
@@ -42953,24 +41984,19 @@ app.post(
         uploadedAtMs: Date.now(),
       };
 
-      const currentProofs = normalizeArrivalProofMap(order.arrivalProofs || {});
-      if (currentProofs[key]?.photo?.storagePath) previousPhotoToDelete = currentProofs[key].photo;
-      const nextProof = normalizeArrivalPhotoProof({
-        stage,
-        stopIndex,
-        photo: newPhoto,
-        submittedAtMs: Date.now(),
-        submittedByRiderId: identity.riderId || identity.riderDocId || '',
+      const nextProof = normalizeArrivalPhotoProof({stage,stopIndex,photo:newPhoto,submittedAtMs:Date.now(),submittedByRiderId:identity.riderId||identity.riderDocId||''});
+      commitAttempted=true;
+      const result=await db.runTransaction(async tx=>{
+        const latest=await tx.get(orderRef);const o=latest.data()||{};
+        const phase=String(o.status||'').toLowerCase();
+        if(!latest.exists||!isOrderBelongsToRider(o,identity)||String(o.stackRole||'').toUpperCase()==='QUEUED'||lifecycleHandoverBlocked(o)|| (stage==='pickup'?!['arrived_pickup','picked_up','going_to_dropoff','heading_to_dropoff','arrived_dropoff'].includes(phase):phase!=='arrived_dropoff'||Number(o.currentDeliveryStopIndex||0)!==stopIndex))throw Error('ARRIVAL_STAGE_CHANGED');
+        const proofs=normalizeArrivalProofMap(o.arrivalProofs||{});const existing=proofs[key];
+        if(existing?.photo?.sha256===sha256)return {duplicate:true,proof:existing};
+        tx.set(orderRef,{arrivalProofs:{...proofs,[key]:nextProof},arrivalPhotoProofVersion:'v1',arrivalPhotoProofUpdatedAtMs:Date.now(),arrivalPhotoProofUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
+        return {duplicate:false,previous:existing?.photo||null,proof:nextProof};
       });
-      const nextProofs = { ...currentProofs, [key]: nextProof };
-
-      await orderRef.set({
-        arrivalProofs: nextProofs,
-        arrivalPhotoProofVersion: 'v1',
-        arrivalPhotoProofUpdatedAtMs: Date.now(),
-        arrivalPhotoProofUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
+      if(result.duplicate){await file.delete({ignoreNotFound:true}).catch(()=>{});return res.json({success:true,orderId:safeOrderId,proofKey:key,stage,stopIndex,hasPhoto:true,submittedAtMs:result.proof.submittedAtMs});}
+      previousPhotoToDelete=result.previous;
 
       // 照片一上傳就主動通知原下單客戶；客戶端同時會在 4 秒輪詢內顯示照片。
       try {
@@ -43005,7 +42031,7 @@ ${getArrivalProofStageLabel(stage, stopIndex, order)}已由小U拍照回傳，�
         submittedAtMs: nextProof.submittedAtMs,
       });
     } catch (error) {
-      if (newPhoto?.storagePath) {
+      if (newPhoto?.storagePath && !commitAttempted) {
         try {
           await admin.storage().bucket(newPhoto.storageBucket || TASK_EXECUTION_STORAGE_BUCKET)
             .file(newPhoto.storagePath).delete({ ignoreNotFound: true });
@@ -43037,6 +42063,7 @@ app.post(
     res.setHeader('Cache-Control', 'no-store');
     let newPhoto = null;
     let previousPhotoToDelete = null;
+    let commitAttempted=false;
     try {
       const safeOrderId = String(req.params.orderId || '').trim().toUpperCase();
       if (!safeOrderId) {
@@ -43049,11 +42076,7 @@ app.post(
         ? trustedRiderDocId
         : '';
 
-      const riderResult = await findApprovedRiderForApi({
-        lineUserId: req.riderAuth ? '' : req.body?.lineUserId,
-        phone: trustedPhone || req.body?.phone,
-        riderId: trustedRiderId || req.body?.riderId,
-      });
+      const riderResult=await resolveScheduleRiderForRequest(req,{});
       if (!riderResult.ok) {
         return res.status(riderResult.statusCode).json({ success: false, message: riderResult.message || '找不到小U身分。' });
       }
@@ -43061,7 +42084,7 @@ app.post(
       const identity = buildRiderApiIdentity(
         riderResult.riderDoc,
         riderResult.rider || {},
-        req.body || {}
+        {}
       );
       const orderRef = db.collection('orders').doc(safeOrderId);
       const orderDoc = await orderRef.get();
@@ -43072,7 +42095,7 @@ app.post(
       if (!isOrderBelongsToRider(order, identity)) {
         return res.status(403).json({ success: false, message: '你不是此任務的接單小U。' });
       }
-      if (['completed', 'cancelled', 'canceled'].includes(String(order.status || '').trim().toLowerCase())) {
+      if (String(order.stackRole||'').toUpperCase()==='QUEUED'||lifecycleHandoverBlocked(order)||['completed', 'cancelled', 'canceled'].includes(String(order.status || '').trim().toLowerCase())) {
         return res.status(409).json({ success: false, message: '此任務已結束，無法再修改完成回報。' });
       }
 
@@ -43090,7 +42113,7 @@ app.post(
         const bucket = admin.storage().bucket(TASK_EXECUTION_STORAGE_BUCKET);
         const sha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
         const extension = taskExecutionPhotoExtension(req.file.mimetype, req.file.originalname);
-        const storagePath = `task-execution-reports/${safeOrderId}/${identity.riderId || identity.riderDocId}/${Date.now()}-${sha256.slice(0, 16)}.${extension}`;
+        const storagePath = `task-execution-reports/${safeOrderId}/${identity.riderId || identity.riderDocId}/${crypto.randomUUID()}-${sha256.slice(0, 16)}.${extension}`;
         const file = bucket.file(storagePath);
         await file.save(req.file.buffer, {
           resumable: false,
@@ -43118,24 +42141,14 @@ app.post(
         if (currentReport.photo?.storagePath) previousPhotoToDelete = currentReport.photo;
       }
 
-      const nextReport = normalizeTaskExecutionReport({
-        ...currentReport,
-        text: reportText,
-        handoffConfirmed,
-        photo: newPhoto || currentReport.photo,
-        submittedAtMs: Date.now(),
-        submittedByRiderId: identity.riderId || identity.riderDocId || '',
-      });
-      const completionState = getTaskExecutionCompletionState(order, nextReport);
-
-      await orderRef.set({
-        taskExecutionReport: nextReport,
-        taskExecutionReady: completionState.ready,
-        taskExecutionMissing: completionState.missing,
-        taskExecutionUpdatedAtMs: Date.now(),
-        taskExecutionUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
+      commitAttempted=true;
+      const {nextReport,completionState,previous}=await db.runTransaction(async tx=>{const latest=await tx.get(orderRef);const o=latest.data()||{};if(!latest.exists||!isOrderBelongsToRider(o,identity)||String(o.stackRole||'').toUpperCase()==='QUEUED'||lifecycleHandoverBlocked(o)||['completed','cancelled','canceled'].includes(String(o.status||'').toLowerCase()))throw Error('TASK_EXECUTION_STATE_CHANGED');
+        const existing=normalizeTaskExecutionReport(o.taskExecutionReport||{});
+        const nextReport=normalizeTaskExecutionReport({...existing,text:req.body?.text!==undefined?reportText:existing.text,handoffConfirmed,photo:newPhoto||existing.photo,submittedAtMs:Date.now(),submittedByRiderId:identity.riderId||identity.riderDocId||''});
+        const completionState=getTaskExecutionCompletionState(o,nextReport);
+        tx.set(orderRef,{taskExecutionReport:nextReport,taskExecutionReady:completionState.ready,taskExecutionMissing:completionState.missing,taskExecutionUpdatedAtMs:Date.now(),taskExecutionUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
+        return {nextReport,completionState,previous:existing.photo||null};});
+      previousPhotoToDelete=previous;
 
       if (previousPhotoToDelete?.storagePath && newPhoto?.storagePath) {
         try {
@@ -43159,7 +42172,7 @@ app.post(
         },
       });
     } catch (error) {
-      if (newPhoto?.storagePath) {
+      if (newPhoto?.storagePath && !commitAttempted) {
         try {
           await admin.storage().bucket(newPhoto.storageBucket || TASK_EXECUTION_STORAGE_BUCKET).file(newPhoto.storagePath).delete({ ignoreNotFound: true });
         } catch (_) {}
@@ -43169,6 +42182,28 @@ app.post(
     }
   }
 );
+
+// RC3: atomically enqueue Rider state notifications. Existing customer inbox operationId is idempotent.
+function queueRiderCustomerStatus(tx,order,message,eventId){
+  const customerId=String(order.userId||order.customerId||'').trim();
+  if(!isValidCustomerUserId(customerId))return;
+  const orderId=String(order.id||order.orderId||'').trim().toUpperCase();
+  const id=crypto.createHash('sha256').update(JSON.stringify([customerId,orderId,eventId])).digest('hex');
+  tx.set(db.collection('riderCustomerStatusJobs').doc(id),{customerId,orderId,status:String(order.status||''),statusUpdatedAtMs:Number(order.statusUpdatedAtMs||0),currentDeliveryStopIndex:Number(order.currentDeliveryStopIndex||0),message:String(message),nextAttemptMs:Date.now(),leaseUntilMs:0,attempts:0,createdAtMs:Date.now()});
+}
+async function runRiderCustomerStatusJob(ref){
+  const lease=crypto.randomUUID();
+  const job=await db.runTransaction(async tx=>{const d=await tx.get(ref),now=Date.now();if(!d.exists)return null;const j=d.data();if(j.nextAttemptMs>now||j.leaseUntilMs>now)return null;tx.update(ref,{lease,leaseUntilMs:now+120000,nextAttemptMs:now+120000,attempts:Number(j.attempts||0)+1});return j;});
+  if(!job)return;
+  const checkpoint=(patch,done=false)=>db.runTransaction(async tx=>{const d=await tx.get(ref);if(!d.exists||d.data().lease!==lease)return;if(done)tx.delete(ref);else tx.update(ref,patch);});
+  try{const doc=await db.collection('orders').doc(job.orderId).get();const o=doc.data()||{};
+    if(!doc.exists||String(o.userId||o.customerId||'')!==job.customerId){await checkpoint({},true);return;}
+    await notifyCustomer({...o,id:job.orderId,status:job.status,statusUpdatedAtMs:job.statusUpdatedAtMs,currentDeliveryStopIndex:job.currentDeliveryStopIndex},createTextMessage(job.message),'rider-status-'+ref.id);
+    await checkpoint({},true);
+  }catch(e){await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+Math.min(300000,5000*2**Math.min(6,Number(job.attempts||0))),lastError:String(e?.code||e?.message||'RIDER_STATUS_RETRY').slice(0,100)});}
+}
+let riderCustomerStatusScanBusy=false;
+async function scanRiderCustomerStatusJobs(){if(riderCustomerStatusScanBusy)return;riderCustomerStatusScanBusy=true;try{const due=await db.collection('riderCustomerStatusJobs').where('nextAttemptMs','<=',Date.now()).orderBy('nextAttemptMs').limit(30).get();await Promise.allSettled(due.docs.map(d=>runRiderCustomerStatusJob(d.ref)));}catch(e){console.warn('Rider state notice scan',e?.code||e?.message);}finally{riderCustomerStatusScanBusy=false;}}
 
 // ===== 騎士更新任務狀態 API =====
 // 4. 更新任務狀態：手機登入正式版
@@ -43191,6 +42226,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
       arrived_pickup: ['picked_up'],
       picked_up: ['arrived_dropoff'],
       going_to_dropoff: ['arrived_dropoff'],
+      heading_to_dropoff: ['arrived_dropoff'],
       arrived_dropoff: ['completed'],
     };
 
@@ -43506,6 +42542,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
           status: 'picked_up',
           riderStatus: 'picked_up',
         };
+        queueRiderCustomerStatus(transaction,updatedOrder,`UBee 跑腿多點配送更新\n\n訂單編號：${safeOrderId}\n第 ${completedStopNumber} 點已完成，準備前往第 ${nextStopNumber} 點。`,lifecycleRiderOperation(req).ref.id);
         return;
       }
 
@@ -43746,6 +42783,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
         updateData.stackNextOrderId = queuedPromotionId;
       }
 
+      if(status==='completed')transaction.set(db.collection('riderDispatchStats').doc(identity.riderId),{riderId:identity.riderId,completedOrders:admin.firestore.FieldValue.increment(1),lastCompletedAtMs:transitionNowMs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),intelligenceVersion:UBEE_DISPATCH_INTELLIGENCE_VERSION},{merge:true});
       transaction.update(orderRef, updateData);
 
       if (status === 'completed') {
@@ -43874,12 +42912,15 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
         status,
         riderStatus: status,
       };
+      queueRiderCustomerStatus(transaction,updatedOrder,`UBee 跑腿任務狀態更新\n\n訂單編號：${safeOrderId}\n目前狀態：${getStatusLabel(status)}`,lifecycleRiderOperation(req).ref.id);
+      if(promotedOrder)queueRiderCustomerStatus(transaction,promotedOrder,`UBee 小U已完成前序任務\n\n訂單編號：${promotedOrderId}\n小U現在開始前往你的取件地點。`,lifecycleRiderOperation(req).ref.id+'-promotion');
     });
 
     const effectiveStatus = String(
       updatedOrder?.status || status
     ).trim();
 
+    if(effectiveStatus==='completed'&&updatedOrder)updatedOrder.riderCompletionFinance=buildRiderCompletionFinance(updatedOrder);
     if(alreadyApplied) return res.json({success:true,orderId:safeOrderId,status:effectiveStatus,statusLabel:getStatusLabel(effectiveStatus),order:updatedOrder,alreadyApplied:true,message:'任務狀態已確認'});
     orders[safeOrderId] = updatedOrder;
     if (promotedOrderId && promotedOrder) {
@@ -43900,13 +42941,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
           riderDocId:identity.riderDocId,
           reason:`previous ${safeOrderId} completed`,
           createdAtMs:Date.now(),
-        }),
-        notifyCustomer(
-          promotedOrder,
-          createTextMessage(
-            `🟢 UBee 小U已完成前序任務\n\n訂單編號：${promotedOrderId}\n小U現在開始前往你的取件地點。`
-          )
-        )
+        })
       ]).catch(()=>{});
     }
 
@@ -43953,23 +42988,11 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
       })
     ];
     if (effectiveStatus === 'completed') {
-      statusEventTasks.push(updateRiderDispatchStats(identity.riderId, { completedOrders:1, lastCompletedAtMs:Date.now() }));
       statusEventTasks.push(processUBeeGrowthCompletedOrder(updatedOrder));
     }
     Promise.allSettled(statusEventTasks).catch(()=>{});
 
-    try {
-      await notifyCustomer(
-        updatedOrder,
-        createTextMessage(
-          multiStopAdvanced
-            ? `UBee 跑腿多點配送更新\n\n訂單編號：${updatedOrder.id}\n第 ${completedStopNumber} 點已完成，準備前往第 ${nextStopNumber} 點。`
-            : `UBee 跑腿任務狀態更新\n\n訂單編號：${updatedOrder.id}\n目前狀態：${getStatusLabel(effectiveStatus)}`
-        )
-      );
-    } catch (notifyErr) {
-      console.error('⚠️ 任務狀態已更新，但通知客人失敗：', notifyErr);
-    }
+    void scanRiderCustomerStatusJobs();
 
     if (effectiveStatus === 'completed') {
       const riderIncome = Math.max(0, Math.round(Number(
@@ -51958,6 +50981,7 @@ app.listen(PORT, () => {
   console.log(`UBee OMS is running on port ${PORT}`);
   void scanCustomerCashDispatchJobs();setInterval(scanCustomerCashDispatchJobs,15000).unref();
   void scanCustomerPushJobs();setInterval(scanCustomerPushJobs,15000).unref();
+  void scanRiderCustomerStatusJobs();setInterval(scanRiderCustomerStatusJobs,15000).unref();
   if (LINE_ADMIN_GROUP_ID) {
     startRiderReviewNotificationRetryWorker();
     console.log('✅ 小U審核群背景補送 worker 已啟動');
