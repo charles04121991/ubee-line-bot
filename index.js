@@ -1,4 +1,4 @@
-// UBee Driver V5.25.0 RC1 — Unified Rider Operations & Production Stability (TEST CANDIDATE; see release report)
+// UBee Driver V5.25.0 RC2 — Comprehensive Logic Consolidation & Production Integrity (PARTIAL TEST CANDIDATE)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -25766,7 +25766,15 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       });
       if (photoConflict) return res.status(409).json({success:false,code:'PHOTO_SUPPLEMENT_REVIEW_CHANGED',message:'大頭照審核狀態已變更，請重新整理申請進度。'});
     } else {
-      await applicationDoc.ref.update(update);
+      let documentConflict=false;
+      await db.runTransaction(async tx=>{
+        const latest=await tx.get(applicationDoc.ref);
+        const current=latest.exists ? (latest.data() || {}) : {};
+        const eligible=new Set(summarizeRiderApplicationDocuments(current).documents.filter(item=>item.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(item=>item.documentKey));
+        if(!latest.exists || String(current.status||'').toLowerCase()==='rejected' || Object.keys(validation.documents).some(key=>!eligible.has(key)||Number(current.documents?.[key]?.supplementVersion||0)!==Number(application.documents?.[key]?.supplementVersion||0)||String(current.documents?.[key]?.storagePath||'')!==String(application.documents?.[key]?.storagePath||''))){documentConflict=true;return;}
+        tx.update(applicationDoc.ref,update);
+      });
+      if(documentConflict)return res.status(409).json({success:false,code:'DOCUMENT_SUPPLEMENT_REVIEW_CHANGED',message:'證件審核狀態已變更，請重新整理申請進度。'});
     }
     let freshDoc = await applicationDoc.ref.get();
     let freshApplication = freshDoc.data() || {};
