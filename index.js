@@ -1,4 +1,5 @@
-// UBee Driver V5.25.1 HF5 — Production Login & Authentication Recovery (RC3 baseline)
+// UBee Driver V5.25.1 HF6 — Production Authentication Recovery & Session Integrity (HF5 baseline)
+// Rider release: emma2156-20261204-rider-v5251-auth-recovery-hf6
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -1500,15 +1501,23 @@ if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
 }
 
 const app = express();
-// Rider public Firebase Web SDK configuration. Never expose Admin credentials.
+// HF6: shared, allowlisted public Web SDK configuration; never expose Admin credentials.
+function readRiderPublicFirebaseConfig(){
+  const projectId=String(process.env.FIREBASE_PROJECT_ID||'').trim();
+  if(!projectId)throw Error('RIDER_AUTH_PROJECT_MISSING');
+  const rawText=String(process.env.RIDER_WEB_FIREBASE_CONFIG_JSON||'').trim();
+  if(!rawText)return {projectId,config:null};
+  let raw;try{raw=JSON.parse(rawText);}catch(_){throw Error('RIDER_CLIENT_CONFIG_INVALID');}
+  if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('RIDER_CLIENT_CONFIG_INVALID');
+  const keys=['apiKey','authDomain','projectId','messagingSenderId','appId','storageBucket','measurementId'];
+  const safe=Object.fromEntries(keys.filter(k=>typeof raw[k]==='string'&&raw[k].trim()).map(k=>[k,raw[k].trim()]));
+  if(safe.projectId!==projectId||!safe.apiKey||!safe.authDomain||!safe.appId)throw Error('RIDER_CLIENT_CONFIG_MISMATCH');
+  return {projectId,config:safe};
+}
 app.get('/api/rider/client-config.js',(req,res)=>{
   res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('application/javascript');
   let config=null;
-  try{const raw=JSON.parse(process.env.RIDER_WEB_FIREBASE_CONFIG_JSON||'{}');
-    const keys=['apiKey','authDomain','projectId','messagingSenderId','appId','storageBucket','measurementId'];
-    const safe=Object.fromEntries(keys.filter(k=>typeof raw[k]==='string'&&raw[k]).map(k=>[k,raw[k]]));
-    if(safe.projectId!==String(process.env.FIREBASE_PROJECT_ID||'')||!safe.apiKey||!safe.authDomain||!safe.appId)throw Error('RIDER_CLIENT_CONFIG_MISMATCH');config=safe;
-  }catch(e){console.warn('Rider public Firebase config not ready:',e.message);}
+  try{config=readRiderPublicFirebaseConfig().config;}catch(e){console.warn('Rider public Firebase config invalid');}
   res.send('window.__UBEE_RIDER_FIREBASE_CONFIG__='+JSON.stringify(config).replace(/</g,'\\u003c')+';');
 });
 app.set('trust proxy', 1);
@@ -1580,6 +1589,13 @@ app.use((req, res, next) => {
   }
 
   next();
+});
+
+// CORS middleware is already installed. A missing optional override is not an error.
+app.get('/api/rider/client-config',(req,res)=>{
+  res.setHeader('Cache-Control','no-store, private');
+  try{return res.json({success:true,...readRiderPublicFirebaseConfig()});}
+  catch(e){return res.status(503).json({success:false,code:'RIDER_CLIENT_CONFIG_INVALID',message:'騎士端認證專案設定異常，請聯繫管理員。'});}
 });
 
 const config = {
@@ -7417,6 +7433,15 @@ async function findRiderByPhoneForLogin(phone) {
     };
   }
 
+  // HF6: verify the Auth service and the target account before login bookkeeping.
+  // getUser is also required by the existing checkRevoked ID-token verification path.
+  try{
+    const authUser=await admin.auth().getUser(buildRiderFirebaseUid(riderDoc.id));
+    if(authUser.disabled)return {ok:false,statusCode:403,code:'RIDER_ACCOUNT_BLOCKED',message:'此騎士帳號目前無法登入，請聯繫管理員。'};
+  }catch(error){
+    if(error?.code!=='auth/user-not-found')throw error;
+  }
+
   const loginUpdate = {
     phone: cleanPhone,
     riderId: riderData.riderId || riderDoc.id,
@@ -7465,14 +7490,25 @@ app.post('/api/rider/login',async(req,res)=>{
     if(!allowRiderPhoneLoginAttempt(req))return res.status(429).json({success:false,code:'RIDER_LOGIN_RATE_LIMIT',message:'登入嘗試次數過多，請稍後再試。'});
     const phone=normalizePhone(req.body?.phone||'');
     if(!/^09\d{8}$/.test(phone))return res.status(400).json({success:false,code:'RIDER_PHONE_INVALID',message:'手機號碼格式錯誤，請輸入 09 開頭的 10 碼手機號碼。'});
+    const publicConfig=readRiderPublicFirebaseConfig();
+    const clientProject=String(req.body?.firebaseProjectId||'').trim();
+    // Legacy HF5 clients do not send project ID; retain compatibility during rollout.
+    if(clientProject&&clientProject!==publicConfig.projectId)return res.status(503).json({success:false,code:'RIDER_AUTH_PROJECT_MISMATCH',message:'騎士端認證專案不一致，請聯繫管理員。'});
     const result=await findRiderByPhoneForLogin(phone);
     if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
     const latest=result.riderDoc;
     const rider=latest?.data?.()||{};
     if(!latest?.exists||!isApprovedRiderData(rider)||isBlockedRiderData(rider)||normalizePhone(rider.phone||latest.id||'')!==phone)return res.status(403).json({success:false,code:'RIDER_ACCOUNT_UNAVAILABLE',message:'目前小U資格無法登入，請確認審核狀態。'});
     const token=await createRiderFirebaseCustomToken(latest);
-    return res.json({success:true,message:'登入成功。',rider:result.rider,riderId:result.rider.id,phone:result.rider.phone,...token});
-  }catch(err){console.error('Rider phone login failed',err?.code||err?.message);return res.status(503).json({success:false,code:'RIDER_LOGIN_UNAVAILABLE',message:'暫時無法登入，請確認網路後再試。'});}
+    return res.json({success:true,message:'登入憑證已核發，等待認證完成。',rider:result.rider,riderId:result.rider.id,phone:result.rider.phone,firebaseProjectId:publicConfig.projectId,...token});
+  }catch(err){
+    const detail=String(err?.code||'')+' '+String(err?.message||'');
+    // Log only a classified error; never log phone, token or service credentials.
+    const configError=/configuration[-_ ]not[-_ ]found|auth\/project-not-found|RIDER_CLIENT_CONFIG|RIDER_AUTH_PROJECT|identitytoolkit.*(?:disabled|not been used)/i.test(detail);
+    const code=configError?'RIDER_AUTH_CONFIGURATION_REQUIRED':'RIDER_LOGIN_UNAVAILABLE';
+    console.error('Rider phone login failed',code,String(err?.code||''));
+    return res.status(503).json({success:false,code,message:configError?'騎士端認證服務尚未完成設定，請聯繫 UBee 管理員。':'暫時無法登入，請確認網路後再試。'});
+  }
 });
 
 // =====================================================
