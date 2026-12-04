@@ -1,4 +1,4 @@
-// UBee Driver V5.25.1 HF2 — Startup Recovery & Supplement Stability (RC3 baseline)
+// UBee Driver V5.25.1 HF3 — Production Connectivity & Startup Stability (RC3 baseline)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
