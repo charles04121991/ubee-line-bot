@@ -1,4 +1,4 @@
-// UBee Driver V5.25.0 RC3 — Credential Maintenance Lifecycle Hotfix (TEST CANDIDATE)
+// UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -841,16 +841,8 @@ const RIDER_DOCUMENT_LABELS = Object.freeze({
   compulsoryInsurance: '強制險證明',
 });
 
-// 大頭照是申請資產，不列入三大驗證／五份證件計數。
-const RIDER_PROFILE_PHOTO_KEY = 'profilePhoto';
-const RIDER_UPLOAD_TYPES = Object.freeze({
-  ...RIDER_REQUIRED_DOCUMENTS,
-  [RIDER_PROFILE_PHOTO_KEY]: 'profile_photo',
-});
-const RIDER_UPLOAD_LABELS = Object.freeze({
-  ...RIDER_DOCUMENT_LABELS,
-  [RIDER_PROFILE_PHOTO_KEY]: '小U大頭照',
-});
+const RIDER_UPLOAD_TYPES = RIDER_REQUIRED_DOCUMENTS;
+const RIDER_UPLOAD_LABELS = RIDER_DOCUMENT_LABELS;
 
 
 // =====================================================
@@ -1014,10 +1006,6 @@ function normalizeRiderDocumentKey(value) {
     compulsoryinsurance: 'compulsoryInsurance',
     compulsory_insurance: 'compulsoryInsurance',
     insurance: 'compulsoryInsurance',
-    profilephoto: 'profilePhoto',
-    profile_photo: 'profilePhoto',
-    avatar: 'profilePhoto',
-    headshot: 'profilePhoto',
   };
 
   return aliases[normalized] || '';
@@ -1313,47 +1301,6 @@ async function validateRiderApplicationDocuments(
     documents: normalized,
   };
 }
-
-async function validateRiderProfilePhoto(profilePhoto, phone) {
-  const item = profilePhoto && typeof profilePhoto === 'object' ? profilePhoto : null;
-  if (!item) return { ok:false, message:'請完成小U大頭照拍攝。' };
-  const cleanPhone = normalizePhone(phone || '');
-  const applicantKey = buildRiderApplicantStorageKey(cleanPhone);
-  const bucket = admin.storage().bucket(RIDER_DOCUMENT_STORAGE_BUCKET);
-  const storagePath = String(item.storagePath || '').trim();
-  const storageBucket = String(item.storageBucket || RIDER_DOCUMENT_STORAGE_BUCKET).trim();
-  const expectedPrefix = `rider-documents-v2/pending/${applicantKey}/profilePhoto/`;
-  if (storageBucket !== bucket.name || !storagePath.startsWith(expectedPrefix)) {
-    return { ok:false, message:'小U大頭照上傳資料不正確，請重新拍攝。' };
-  }
-  const file = bucket.file(storagePath);
-  const [exists] = await file.exists();
-  if (!exists) return { ok:false, message:'找不到小U大頭照檔案，請重新拍攝。' };
-  const [metadata] = await file.getMetadata();
-  const customMetadata = metadata.metadata || {};
-  if (
-    String(customMetadata.riderApplicantKey || '') !== applicantKey ||
-    String(customMetadata.riderDocumentKey || '') !== RIDER_PROFILE_PHOTO_KEY ||
-    String(customMetadata.riderDocumentType || '') !== RIDER_UPLOAD_TYPES[RIDER_PROFILE_PHOTO_KEY]
-  ) {
-    return { ok:false, message:'小U大頭照檔案驗證失敗，請重新拍攝。' };
-  }
-  return { ok:true, profilePhoto:{
-    documentKey:RIDER_PROFILE_PHOTO_KEY,
-    documentType:RIDER_UPLOAD_TYPES[RIDER_PROFILE_PHOTO_KEY],
-    label:RIDER_UPLOAD_LABELS[RIDER_PROFILE_PHOTO_KEY],
-    originalName:cleanText(item.originalName || '',180),
-    mimeType:String(metadata.contentType || item.mimeType || '').trim(),
-    sizeBytes:Number(metadata.size || item.sizeBytes || 0),
-    sha256:String(customMetadata.sha256 || item.sha256 || '').trim(),
-    storageBucket:bucket.name,
-    storagePath,
-    source:'application',
-    uploadedAtMs:Number(item.uploadedAtMs || Date.now()),
-    storageCreatedAtMs:Date.parse(metadata.timeCreated || "") || 0,
-  }};
-}
-
 
 // =====================================================
 // UBee 小U Firebase Token 過渡期設定
@@ -21950,141 +21897,9 @@ app.get("/", (req, res) => {
 // ===== 騎手資料（暫存記憶體）=====
 const riders = {};
 
-// ============================================================
-// 現有正式小U大頭照補件：上傳仍走 /api/rider/documents/upload，
-// commit 必須使用已登入 Firebase Rider Token，且不會因此改變接單資格。
-// ============================================================
-app.post('/api/rider/profile-photo/commit', riderAuthMiddleware, async (req, res) => {
-  try {
-    // Token 過渡期相容：
-    // 1. 有 Bearer Token 時，只信任 Token 內 riderDocId。
-    // 2. RIDER_AUTH_ENFORCE=false 且目前沒有 Token 時，才允許沿用既有手機登入 phone。
-    // 3. RIDER_AUTH_ENFORCE=true 時，riderAuthMiddleware 會在抵達此處前直接擋下無 Token 請求。
-    const tokenPhone = normalizePhone(req.riderAuth?.riderDocId || '');
-    const bodyPhone = normalizePhone(req.body?.phone || '');
-
-    if (tokenPhone && bodyPhone && tokenPhone !== bodyPhone) {
-      return res.status(403).json({
-        success:false,
-        code:'RIDER_IDENTITY_MISMATCH',
-        message:'登入身分與補件資料不一致，請重新登入後再試。'
-      });
-    }
-
-    const phone = tokenPhone || (!RIDER_AUTH_ENFORCE ? bodyPhone : '');
-
-    if (!/^09\d{8}$/.test(phone)) {
-      return res.status(401).json({
-        success:false,
-        code:'RIDER_IDENTITY_REQUIRED',
-        message:'目前無法確認小U登入身分，請重新登入後再補拍大頭照。'
-      });
-    }
-
-    if (String(req.body?.declarationVersion || '') === 'rider-application-declarations-v1' &&
-        req.body?.photoAuthenticityDeclared !== true) {
-      return res.status(400).json({success:false,code:'PHOTO_AUTHENTICITY_DECLARATION_REQUIRED',message:'請確認本人照片真實性聲明。'});
-    }
-    // V4.0.1: a photo explicitly requested by Rider Review must be re-submitted
-    // through application-supplement for review, not directly committed to ridersV2.
-    const pendingApplicationDoc = await db.collection(RIDER_V2_COLLECTIONS.applications).doc(phone).get();
-    const pendingPhotoReview = pendingApplicationDoc.exists ? (pendingApplicationDoc.data() || {}) : {};
-    if (pendingApplicationDoc.exists && (
-        String(pendingPhotoReview.profilePhoto?.reviewStatus || '').toLowerCase() === 'needs_supplement' ||
-        (pendingPhotoReview.credentialMaintenanceActive === true &&
-         pendingPhotoReview.credentialMaintenanceProfilePhotoRequested === true)
-    )) {
-      return res.status(409).json({
-        success:false, code:'PROFILE_PHOTO_REVIEW_PENDING',
-        message:'管理員已要求大頭照補件，請使用申請進度中的補件流程上傳，審核通過後再更新正式大頭照。',
-      });
-    }
-    const validated = await validateRiderProfilePhoto(req.body?.profilePhoto, phone);
-    if (!validated.ok) return res.status(400).json({ success:false, message:validated.message });
-    const nowMs=Date.now();
-    const profilePhoto={
-      ...validated.profilePhoto,
-      source:'existing_rider_supplement',
-      authSource:tokenPhone?'firebase_bearer':'compat_phone_session',
-      photoAuthenticityDeclared:req.body?.photoAuthenticityDeclared===true ? true : null,
-      photoAuthenticityDeclaredAtMs:req.body?.photoAuthenticityDeclared===true ? nowMs : null,
-      photoAuthenticityDeclarationVersion:String(req.body?.declarationVersion||'legacy-missing'),
-      updatedAtMs:nowMs
-    };
-    const riderRef=db.collection(RIDER_V2_COLLECTIONS.riders).doc(phone);
-    const riderDoc=await riderRef.get();
-    if(!riderDoc.exists) return res.status(404).json({success:false,message:'找不到正式小U資料，無法更新大頭照。'});
-    await riderRef.set({profilePhoto,profilePhotoUpdatedAtMs:nowMs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
-    if(RIDER_V2_MIRROR_TO_LEGACY_RIDERS){
-      await db.collection('riders').doc(phone).set({profilePhoto,profilePhotoUpdatedAtMs:nowMs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
-    }
-    const previewUrl=await createRiderDocumentReviewSignedUrl(profilePhoto);
-    return res.json({
-      success:true,
-      message:'小U大頭照已完成。',
-      profilePhoto:{...profilePhoto,previewUrl},
-      profilePhotoPreviewExpiresAtMs:previewUrl?Date.now()+9*60*1000:0
-    });
-  } catch(error){
-    console.error('❌ 現有小U大頭照補件失敗：',error);
-    return res.status(500).json({success:false,message:'大頭照更新失敗，請稍後再試。'});
-  }
-});
-
-// ============================================================
-// 2026-09-25｜Rider Profile Photo UI V4.3.4
-// 正式小U本人查看大頭照：回傳短效 Signed URL，不將 Storage 改成公開讀取。
-// - 有 Firebase Bearer Token 時，只信任 Token riderDocId。
-// - RIDER_AUTH_ENFORCE=false 過渡期才允許以目前手機登入 phone 讀取本人照片。
-// ============================================================
-app.get('/api/rider/profile-photo/view', riderAuthMiddleware, async (req, res) => {
-  try {
-    const tokenPhone=normalizePhone(req.riderAuth?.riderDocId||'');
-    const queryPhone=normalizePhone(req.query?.phone||'');
-
-    if(tokenPhone&&queryPhone&&tokenPhone!==queryPhone){
-      return res.status(403).json({success:false,code:'RIDER_IDENTITY_MISMATCH',message:'登入身分與大頭照資料不一致。'});
-    }
-
-    const phone=tokenPhone||(!RIDER_AUTH_ENFORCE?queryPhone:'');
-    if(!/^09\d{8}$/.test(phone)){
-      return res.status(401).json({success:false,code:'RIDER_IDENTITY_REQUIRED',message:'目前無法確認小U登入身分，請重新登入後再試。'});
-    }
-
-    const found=await findRiderDocumentV2First({phone});
-    const riderDoc=found?.riderDoc||null;
-    if(!riderDoc||!riderDoc.exists){
-      return res.status(404).json({success:false,message:'找不到正式小U資料。'});
-    }
-
-    const riderData=riderDoc.data()||{};
-    const profilePhoto=riderData.profilePhoto&&typeof riderData.profilePhoto==='object'
-      ? riderData.profilePhoto
-      : null;
-
-    if(!profilePhoto||!String(profilePhoto.storagePath||'').trim()){
-      return res.json({success:true,hasPhoto:false,profilePhoto:null,previewUrl:'',profilePhotoPreviewExpiresAtMs:0});
-    }
-
-    const previewUrl=await createRiderDocumentReviewSignedUrl(profilePhoto);
-    if(!previewUrl){
-      return res.status(404).json({success:false,code:'RIDER_PROFILE_PHOTO_NOT_FOUND',message:'目前無法讀取小U大頭照，請稍後再試。'});
-    }
-
-    return res.json({
-      success:true,
-      hasPhoto:true,
-      profilePhoto:{...profilePhoto,previewUrl},
-      previewUrl,
-      profilePhotoPreviewExpiresAtMs:Date.now()+9*60*1000
-    });
-  }catch(error){
-    console.error('❌ 讀取正式小U大頭照失敗：',error);
-    return res.status(500).json({success:false,message:'大頭照讀取失敗，請稍後再試。'});
-  }
-});
-
-
+// Retired API contract: old cached clients must update; no upload or read.
+app.post('/api/rider/profile-photo/commit', (req,res)=>res.status(410).json({success:false,code:'RIDER_PROFILE_PHOTO_RETIRED',message:'大頭照功能已取消，請更新騎士端。'}));
+app.get('/api/rider/profile-photo/view', (req,res)=>res.status(410).json({success:false,code:'RIDER_PROFILE_PHOTO_RETIRED',message:'大頭照功能已取消，請更新騎士端。'}));
 
 // ============================================================
 // Rider Menu Native V5.17｜正式騎士資格摘要
@@ -22131,8 +21946,7 @@ app.get('/api/rider/credential-summary', riderAuthMiddleware, async (req, res) =
     const phone = normalizePhone(rider.phone || rider.riderId || riderDoc.id || '');
     const applicationDoc = phone ? await getRiderApplicationDocumentById(phone) : null;
     const application = applicationDoc?.exists ? (applicationDoc.data() || {}) : {};
-    const photo = getRiderProfilePhotoReview(application);
-    const documents = [...serializeRiderApplicationDocumentsForClient(application), ...(photo ? [{documentKey:RIDER_PROFILE_PHOTO_KEY,label:"小U大頭照",...photo}] : [])];
+    const documents = serializeRiderApplicationDocumentsForClient(application);
 
     const approvedCount = documents.filter(item => String(item.reviewStatus || '').toLowerCase() === 'approved').length;
     const supplementCount = documents.filter(item => String(item.reviewStatus || '').toLowerCase() === 'needs_supplement').length;
@@ -22152,7 +21966,7 @@ app.get('/api/rider/credential-summary', riderAuthMiddleware, async (req, res) =
         rider.compulsoryInsuranceExpiryDate ||
         ''
       ).trim(),
-      documentReviewStatus: supplementCount>0 ? "needs_supplement" : pendingCount>0 ? "pending" : String(
+      documentReviewStatus: supplementCount>0 ? "needs_supplement" : pendingCount>0 ? "pending" : documents.length>0 && approvedCount===documents.length ? "approved" : String(
         application.documentReviewStatus ||
         rider.documentVerificationStatus ||
         (documents.length && supplementCount===0 && pendingCount===0 ? 'approved' : 'pending')
@@ -22687,8 +22501,6 @@ app.post('/api/rider/register', async (req, res) => {
       emergencyContactRelationship,
       emergencyContactPhone,
       documents,
-      profilePhoto,
-      photoAuthenticityDeclared,
       warningAccountStatus,
       warningAccountReconfirmed,
       warningAccountConfirmationVersion,
@@ -23012,17 +22824,9 @@ app.post('/api/rider/register', async (req, res) => {
       });
     }
 
-    const profilePhotoValidation = await validateRiderProfilePhoto(profilePhoto, cleanPhone);
-    if (!profilePhotoValidation.ok) {
-      return res.status(400).json({ success:false, code:'RIDER_PROFILE_PHOTO_REQUIRED', message:profilePhotoValidation.message });
-    }
-
     // V5.23.5.4 RC2: 新版申請必填；舊版 Web Clip 快取採補件標記，不預設「否」。
     const declarationV1 = String(declarationVersion || '') === 'rider-application-declarations-v1';
     const warningAccountValue = String(warningAccountStatus || '').trim().toUpperCase();
-    if (declarationV1 && photoAuthenticityDeclared !== true) {
-      return res.status(400).json({ success:false, code:'PHOTO_DECLARATION_REQUIRED', message:'請確認大頭照真實性聲明。' });
-    }
     if (declarationV1 && !['YES','NO'].includes(warningAccountValue)) {
       return res.status(400).json({ success:false, code:'WARNING_ACCOUNT_DECLARATION_REQUIRED', message:'請選擇是否有銀行或郵局警示帳戶。' });
     }
@@ -23031,7 +22835,7 @@ app.post('/api/rider/register', async (req, res) => {
       return res.status(400).json({success:false,code:'WARNING_ACCOUNT_RECONFIRM_REQUIRED',message:'請再次確認警示帳戶申報狀態。'});
     }
     const warningAccountReconfirmedValid = confirmationV1 && warningAccountReconfirmed === true;
-    const declarationComplete = declarationV1 && photoAuthenticityDeclared === true && ['YES','NO'].includes(warningAccountValue);
+    const declarationComplete = declarationV1 && ['YES','NO'].includes(warningAccountValue);
     const financialAutoRejected = warningAccountValue === 'YES';
     const declarationManualReview = !declarationComplete || !warningAccountReconfirmedValid;
     const financialAutoRejectReason = '依據本次自行申報之銀行／郵局警示帳戶狀態，目前不符合 UBee 小U申請資格。若日後警示帳戶已正式解除，請聯繫 UBee 提供相關證明申請重新審查。';
@@ -23106,17 +22910,9 @@ app.post('/api/rider/register', async (req, res) => {
         phone: cleanEmergencyPhone,
       },
 
-      profilePhoto: profilePhotoValidation.profilePhoto,
-      profilePhotoRequired: true,
-      profilePhotoUploadedAtMs: Number(profilePhotoValidation.profilePhoto?.uploadedAtMs || nowMs),
+      profilePhotoRequired: false,
       applicationStage: 'SUBMITTED',
-      applicationFlowVersion: 'native-onboarding-v1-9-step',
-      photoAuthenticity: {
-        declaredGenuine: declarationComplete ? true : null,
-        declarationVersion: declarationV1 ? 'rider-application-declarations-v1' : 'legacy-missing',
-        reviewStatus: 'pending',
-        declaredAtMs: declarationComplete ? nowMs : null,
-      },
+      applicationFlowVersion: 'native-onboarding-v2-8-step',
       financialRiskDeclaration: {
         warningAccountStatus: declarationComplete ? warningAccountValue : 'UNKNOWN',
         verificationStatus: 'self_declared_not_verified',
@@ -23418,35 +23214,33 @@ function normalizeRiderDocumentReviewStatus(value) {
   return RIDER_DOCUMENT_REVIEW_STATUS.PENDING;
 }
 
-// RC3: per-item supplement cycle. Legacy photo requests retain the original hard lock.
+// RC4: only required credential documents participate in review. Historical photo data is retained, never a gate.
 function getRiderSupplementItemState(application = {}, key, item = {}) {
-  item = item && typeof item === "object" ? item : {};
-  const photo = key === RIDER_PROFILE_PHOTO_KEY;
+  item = item && typeof item === 'object' ? item : {};
   const raw = normalizeRiderDocumentReviewStatus(item.reviewStatus || item.status || '');
   const explicit = Number(item.supplementRequestedAtMs || 0);
-  const legacyPhoto = photo && application.credentialMaintenanceActive === true && application.credentialMaintenanceProfilePhotoRequested === true;
-  const requestedAtMs = Math.max(explicit, legacyPhoto ? Number(application.credentialMaintenanceProfilePhotoRequestedAtMs || 0) : 0, raw === 'needs_supplement' ? Number(item.reviewedAtMs || 0) : 0);
-  const required = explicit > 0 || legacyPhoto || raw === 'needs_supplement';
+  const requestedAtMs = Math.max(explicit, raw === 'needs_supplement' ? Number(item.reviewedAtMs || 0) : 0);
+  const required = explicit > 0 || raw === 'needs_supplement';
   const submittedAt = Number(item.resubmittedAtMs || 0);
   const fresh = required && Boolean(String(item.storagePath || '').trim()) && requestedAtMs > 0 && submittedAt >= requestedAtMs;
   const needsUpload = required && (!fresh || raw === 'needs_supplement');
   const independentlyApproved = raw === 'approved' && Number(item.reviewedAtMs || 0) >= submittedAt && Number(item.reviewedAtMs || 0) > 0;
-  const reviewStatus = needsUpload ? 'needs_supplement' : (required && !independentlyApproved) || (photo && !String(item.storagePath || '').trim()) ? 'pending' : raw;
-  return {required, requestedAtMs, needsUpload, reviewStatus, reviewReason: needsUpload ? cleanText(item.supplementRequestReason || item.reviewReason || (photo ? '請依本次補件要求重新上傳大頭照。' : '請依本次補件要求重新上傳指定證件。'),500) : cleanText(item.reviewReason || '',500)};
-}
-function getRiderProfilePhotoReview(application = {}) {
-  if (application.profilePhotoRequired !== true && !(application.credentialMaintenanceActive === true && application.credentialMaintenanceProfilePhotoRequested === true)) return null;
-  const item = application.profilePhoto || {};
-  const state = getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,item);
-  return {required:true,reviewStatus:state.reviewStatus,reviewReason:state.reviewReason,originalName:cleanText(item.originalName || '',180),uploadedAtMs:Number(item.uploadedAtMs || 0),resubmittedAtMs:Number(item.resubmittedAtMs || 0),supplementRequestedAtMs:state.requestedAtMs,needsUpload:state.needsUpload};
+  const reviewStatus = needsUpload ? 'needs_supplement' : required && !independentlyApproved ? 'pending' : raw;
+  return {required, requestedAtMs, needsUpload, reviewStatus, reviewReason: needsUpload ? cleanText(item.supplementRequestReason || item.reviewReason || '請依本次補件要求重新上傳指定證件。',500) : cleanText(item.reviewReason || '',500)};
 }
 function getRiderSupplementProgress(application = {}, summary = null) {
-  const docs = (summary || summarizeRiderApplicationDocuments(application)).documents;
-  const photo = getRiderProfilePhotoReview(application);
-  const items = [...docs,...(photo ? [{documentKey:RIDER_PROFILE_PHOTO_KEY,label:'小U大頭照',...photo}] : [])];
+  const items = (summary || summarizeRiderApplicationDocuments(application)).documents;
   const needsUpload = items.filter(i=>i.reviewStatus==='needs_supplement');
   const pending = items.filter(i=>i.reviewStatus!=='approved' && i.reviewStatus!=='needs_supplement');
   return {needsUploadCount:needsUpload.length,pendingCount:pending.length,allApproved:items.length>0 && needsUpload.length===0 && pending.length===0,needsUploadKeys:needsUpload.map(i=>i.documentKey),reasons:needsUpload.map(i=>`${i.label}：${i.reviewReason || '請重新上傳'}`).join('\n')};
+}
+// Read-only projection of obsolete photo-only requests. No automatic qualification grant.
+function getDocumentOnlyApplicationStatus(application, progress) {
+  const raw=String(application.status || application.reviewStatus || 'pending').toLowerCase();
+  if(raw==='rejected') return raw;
+  if(progress.needsUploadCount>0) return 'needs_supplement';
+  if(application.credentialMaintenanceActive===true || raw==='needs_supplement') return 'under_review';
+  return raw;
 }
 
 function buildRiderIndividualReviewUpdate(application, projected, nowMs, operator) {
@@ -23688,11 +23482,11 @@ function buildRiderApplicationRiskChecks(application = {}, summary = null) {
       ? new Date(`${expiryText}T23:59:59+08:00`)
       : null;
 
-    if (!expiry || Number.isNaN(expiry.getTime())) {
+    if (!expiry || Number.isNaN(expiry.getTime()) || new Date(expiry.getTime()+8*3600000).toISOString().slice(0,10)!==expiryText) {
       add('critical', 'INSURANCE_DATE_MISSING', '強制險日期缺失', '請確認強制險到期日。');
     } else {
       const days = Math.ceil((expiry.getTime() - Date.now()) / 86400000);
-      if (days < 0) {
+      if (expiry.getTime() < Date.now()) {
         add('critical', 'INSURANCE_EXPIRED', '強制險已過期', `到期日：${expiryText}`);
       } else if (days <= 30) {
         add('warning', 'INSURANCE_EXPIRING', '強制險即將到期', `約剩 ${days} 天，到期日：${expiryText}`);
@@ -23728,18 +23522,18 @@ function buildRiderApplicationRiskChecks(application = {}, summary = null) {
 }
 
 function getRiderApplicationLifecyclePresentation(application = {}, officialRider = null) {
-  const status = String(application.status || '').trim().toLowerCase();
+  const documentSummary = summarizeRiderApplicationDocuments(application);
+  const progress = getRiderSupplementProgress(application,documentSummary);
+  const status = getDocumentOnlyApplicationStatus(application,progress);
   const lifecycle = String(
     officialRider?.lifecycleStatus ||
     application.lifecycleStatus ||
     ''
   ).trim().toUpperCase();
-  const documentSummary = summarizeRiderApplicationDocuments(application);
   const active = lifecycle === RIDER_V4_LIFECYCLE.ACTIVE;
   const training = lifecycle === RIDER_V4_LIFECYCLE.TRAINING || status === 'training';
   const rejected = lifecycle === RIDER_V4_LIFECYCLE.REJECTED || status === 'rejected';
   const maintenance = application.credentialMaintenanceActive === true || officialRider?.credentialReviewRequired === true;
-  const progress = getRiderSupplementProgress(application,documentSummary);
   const needsSupplement = !rejected && progress.needsUploadCount > 0;
   const previousLifecycle = String(application.credentialMaintenancePreviousLifecycleStatus || '').toUpperCase();
   const originalActive = previousLifecycle === 'ACTIVE';
@@ -23801,7 +23595,7 @@ function getRiderApplicationLifecyclePresentation(application = {}, officialRide
     timeline: maintenance ? [
       {key:'original',label:originalActive?'原有數位入職與正式開通紀錄保留':'原有帳號與入職紀錄保留',status:'done'},
       {key:'requested',label:'管理端已提出補件要求',status:'done'},
-      {key:'upload',label:'重新上傳指定資料',status:needsSupplement?'action':'done'},
+      {key:'upload',label:needsSupplement?'重新上傳指定證件':'目前無待上傳證件',status:needsSupplement?'action':'done'},
       {key:'review',label:'逐項補件複審',status:needsSupplement?'waiting':progress.allApproved?'done':'current'},
       {key:'qualification',label:'確認並恢復原有資格',status:needsSupplement||!progress.allApproved?'waiting':'current'},
     ] : timeline,
@@ -24040,14 +23834,6 @@ async function serializeRiderApplicationForAdmin(applicationDoc) {
     listRiderApplicationNotifications(application, 15),
   ]);
 
-  const profilePhoto = application.profilePhoto && typeof application.profilePhoto === 'object'
-    ? {
-        ...application.profilePhoto,
-        ...getRiderProfilePhotoReview(application),
-        previewUrl: await createRiderDocumentReviewSignedUrl(application.profilePhoto),
-      }
-    : null;
-
   return {
     id: applicationDoc.id,
     riderId: application.riderId || applicationDoc.id,
@@ -24087,14 +23873,11 @@ async function serializeRiderApplicationForAdmin(applicationDoc) {
       : [],
     availableTime: application.availableTime || '',
     emergencyContact: application.emergencyContact || {},
-    profilePhoto: profilePhoto || getRiderProfilePhotoReview(application),
-    profilePhotoRequired: Boolean(getRiderProfilePhotoReview(application)),
     supplementProgress: presentation.supplementProgress,
     applicationStage: application.applicationStage || '',
     applicationFlowVersion: application.applicationFlowVersion || '',
-    status: application.status || 'submitted',
-    reviewStatus:
-      application.reviewStatus || application.status || 'under_review',
+    status: presentation.status,
+    reviewStatus: presentation.status,
     lifecycleStatus:
       application.lifecycleStatus || RIDER_V4_LIFECYCLE.UNDER_REVIEW,
     documentReviewStatus: application.documentReviewStatus || 'pending',
@@ -24106,12 +23889,10 @@ async function serializeRiderApplicationForAdmin(applicationDoc) {
     reviewedAtMs: Number(application.reviewedAtMs || 0),
     supplementRequestedAtMs: Number(application.supplementRequestedAtMs || 0),
     supplementSubmittedAtMs: Number(application.supplementSubmittedAtMs || 0),
-    supplementReason: cleanText(application.supplementReason || '', 1000),
+    supplementReason: presentation.supplementProgress.reasons,
     rejectionReason: cleanText(application.rejectionReason || '', 1000),
     credentialMaintenanceActive:
       application.credentialMaintenanceActive === true,
-    credentialMaintenanceProfilePhotoRequested:
-      application.credentialMaintenanceProfilePhotoRequested === true,
     credentialMaintenancePreviousLifecycleStatus: cleanText(
       application.credentialMaintenancePreviousLifecycleStatus || '',
       40
@@ -24534,11 +24315,10 @@ app.get(
           vehicle: application.vehicle || '',
           plateNumber: application.plateNumber || '',
           serviceArea: application.serviceArea || application.area || '',
-          status: presentation.needsSupplement ? 'needs_supplement' : application.credentialMaintenanceActive===true ? 'under_review' : application.status || 'pending',
+          status: presentation.status,
           credentialMaintenanceActive:application.credentialMaintenanceActive===true,
           supplementProgress:progress,
-          profilePhoto:getRiderProfilePhotoReview(application),
-          reviewStatus: presentation.needsSupplement ? 'needs_supplement' : application.credentialMaintenanceActive===true ? 'under_review' : application.reviewStatus || application.status || 'pending',
+          reviewStatus: presentation.status,
           lifecycleStatus:
             application.lifecycleStatus || RIDER_V4_LIFECYCLE.UNDER_REVIEW,
           documentReviewStatus:
@@ -24720,39 +24500,7 @@ app.post(
       const nowMs = Date.now();
       if (req.body?.expectedUpdatedAtMs !== undefined && Number(req.body.expectedUpdatedAtMs)!==Number(application.updatedAtMs||0)) return res.status(409).json({success:false,message:'案件已更新，請重新載入明細後再審核。'});
 
-      // Review V4: explicit profile-photo review, independent of document review.
-      if (action === 'mark_profile_photo') {
-        if (status==='rejected'||(application.credentialMaintenanceActive!==true&&['training','approved','active'].includes(status))) {
-          return res.status(409).json({success:false,message:'此申請狀態不可修改大頭照審核。'});
-        }
-        if (!String(application.profilePhoto?.storagePath || '').trim()) {
-          return res.status(409).json({success:false,message:'尚未上傳大頭照，無法審核。'});
-        }
-        const photoStatus = String(req.body?.documentStatus || '').trim().toLowerCase();
-        if (!['pending','approved','needs_supplement'].includes(photoStatus)) {
-          return res.status(400).json({success:false,message:'大頭照審核狀態不正確。'});
-        }
-        // V4.0.1: requests for photo supplements must use the unified request_supplement
-        // workflow so official riders receive the same qualification lock and audit events.
-        if (photoStatus === 'needs_supplement') {
-          return res.status(409).json({
-            success:false,
-            message:'大頭照補件請使用「批次要求補件」，確保正式小U資格與通知同步。',
-          });
-        }
-        if (getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,application.profilePhoto).needsUpload) return res.status(409).json({success:false,message:'請等待小U重新上傳大頭照。'});
-        const nextPhoto={...application.profilePhoto,reviewStatus:photoStatus,reviewReason:'',reviewedBy:operator,reviewedAtMs:nowMs};
-        const projected={...application,profilePhoto:nextPhoto};
-        const update=buildRiderIndividualReviewUpdate(application,projected,nowMs,operator);
-        await applicationDoc.ref.update({...update,profilePhoto:nextPhoto,...(application.photoAuthenticity?.declaredGenuine===true?{'photoAuthenticity.reviewStatus':photoStatus}:{})},{lastUpdateTime:applicationDoc.updateTime});
-        const freshDoc=await applicationDoc.ref.get();
-        await writeRiderApplicationReviewEvent({
-          application:freshDoc.data() || {}, type:'mark_profile_photo', operator,
-          reason:photoStatus === 'needs_supplement' ? reason : `大頭照審核：${photoStatus}`,
-          metadata:{photoStatus},
-        });
-        return res.json({success:true,message:'大頭照審核狀態已更新。',application:await serializeRiderApplicationForAdmin(freshDoc)});
-      }
+      if (action === 'mark_profile_photo') return res.status(410).json({success:false,message:'大頭照審核已取消，請更新管理端。'});
 
       if (action === 'mark_document') {
         if (application.credentialMaintenanceActive!==true&&['training', 'approved', 'active'].includes(status)) {
@@ -24850,7 +24598,7 @@ app.post(
 
       // Review V4: block bulk document approval; each required document must be reviewed separately.
       if (action === 'approve_group' || action === 'approve_all') {
-        return res.status(409).json({success:false,message:'V4 已停用整組／一鍵通過，請逐份審核必要文件與大頭照。'});
+        return res.status(409).json({success:false,message:'V4 已停用整組／一鍵通過，請逐份審核必要證件。'});
       }
 
       if (action === 'request_supplement') {
@@ -24938,44 +24686,19 @@ app.post(
         for (const [rawKey, rawReason] of Object.entries(requestedDocuments)) {
           const documentKey = normalizeRiderDocumentKey(rawKey);
           const documentReason = cleanText(rawReason || reason, 500);
-          // V4.0.1: old or already-active riders can be asked for a missing headshot.
-          // The new requirement is opt-in per request, never a bulk retroactive migration.
-          const isProfilePhoto = documentKey === RIDER_PROFILE_PHOTO_KEY;
-          if (!isProfilePhoto && (!documentKey || !requestedAllowedKeys.has(documentKey))) {
-            return res.status(400).json({
-              success:false, message:'補件項目不適用於這位小U的配送工具。',
-            });
+          if (!documentKey || !requestedAllowedKeys.has(documentKey)) {
+            return res.status(400).json({success:false,message:'補件項目不適用或已取消，請選擇必要證件。'});
           }
-          if (!documentReason) {
-            return res.status(400).json({
-              success: false,
-              message: `${isProfilePhoto ? '小U大頭照' : RIDER_DOCUMENT_LABELS[documentKey]}缺少補件原因。`,
-            });
-          }
-          if (isProfilePhoto) {
-            update.profilePhotoRequired = true;
-            update['profilePhoto.reviewStatus'] = 'needs_supplement';
-            update['profilePhoto.supplementRequestedAtMs'] = nowMs;
-            update['profilePhoto.supplementRequestReason'] = documentReason;
-            update['profilePhoto.reviewReason'] = documentReason;
-            update['profilePhoto.reviewedBy'] = operator;
-            update['profilePhoto.reviewedAtMs'] = nowMs;
-            if (maintenanceActive) {
-              update.credentialMaintenanceProfilePhotoRequested = true;
-              update.credentialMaintenanceProfilePhotoRequestedAtMs = nowMs;
-            }
-          } else {
-            update[`documents.${documentKey}.reviewStatus`] =
-              RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT;
-            update[`documents.${documentKey}.supplementRequestedAtMs`] = nowMs;
-            update[`documents.${documentKey}.supplementRequestReason`] = documentReason;
-            update[`documents.${documentKey}.reviewReason`] = documentReason;
-            update[`documents.${documentKey}.reviewedBy`] = operator;
-            update[`documents.${documentKey}.reviewedAtMs`] = nowMs;
-          }
+          if (!documentReason) return res.status(400).json({success:false,message:`${RIDER_DOCUMENT_LABELS[documentKey]}缺少補件原因。`});
+          update[`documents.${documentKey}.reviewStatus`] = RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT;
+          update[`documents.${documentKey}.supplementRequestedAtMs`] = nowMs;
+          update[`documents.${documentKey}.supplementRequestReason`] = documentReason;
+          update[`documents.${documentKey}.reviewReason`] = documentReason;
+          update[`documents.${documentKey}.reviewedBy`] = operator;
+          update[`documents.${documentKey}.reviewedAtMs`] = nowMs;
           normalizedRequestedKeys.push(documentKey);
           reasonLines.push(
-            `${isProfilePhoto ? '小U大頭照' : RIDER_DOCUMENT_LABELS[documentKey]}：${documentReason}`
+            `${RIDER_DOCUMENT_LABELS[documentKey]}：${documentReason}`
           );
         }
 
@@ -24986,11 +24709,8 @@ app.post(
           });
         }
 
-        // Photo-only supplement must not downgrade an existing document approval.
-        const documentKeysRequested = normalizedRequestedKeys.filter(key => key !== RIDER_PROFILE_PHOTO_KEY);
-        if (!documentKeysRequested.length) {
-          update.documentReviewStatus = String(application.documentReviewStatus || 'pending').trim().toLowerCase();
-        } else if (String(application.documentReviewStatus || '').toLowerCase() === 'approved') {
+        const documentKeysRequested = normalizedRequestedKeys;
+        if (String(application.documentReviewStatus || '').toLowerCase() === 'approved') {
           const originalDocumentSummary = summarizeRiderApplicationDocuments(application);
           for (const item of originalDocumentSummary.documents) {
             if (documentKeysRequested.includes(item.documentKey)) continue;
@@ -25002,6 +24722,9 @@ app.post(
             }
           }
         }
+        update.profilePhotoRequired = false;
+        update.credentialMaintenanceProfilePhotoRequested = false;
+        update.credentialMaintenanceProfilePhotoRequestedAtMs = 0;
         update.supplementReason = reasonLines.join('\n');
         // RC4-HF1: 資格停權寫入不可分段成功。將申請／正式騎士／Presence
         // 放入同一 Firestore Write Batch；任一步失敗就不寫入任何一步。
@@ -25023,7 +24746,7 @@ app.post(
             updatedAtMs: nowMs,
           };
 
-          if (!blockedLifecycle) {
+          if (!blockedLifecycle && (!wasMaintenanceActive || officialLifecycle === RIDER_V4_LIFECYCLE.RESTRICTED)) {
             riderUpdate.status = 'restricted';
             riderUpdate.lifecycleStatus = RIDER_V4_LIFECYCLE.RESTRICTED;
           }
@@ -25107,14 +24830,6 @@ app.post(
           });
         }
 
-        if (application.profilePhotoRequired === true && !String(application.profilePhoto?.storagePath || '').trim()) {
-          return res.status(409).json({ success:false, message:'缺少小U大頭照，不能正式通過。' });
-        }
-
-        if (getRiderProfilePhotoReview(application) && getRiderProfilePhotoReview(application).reviewStatus !== 'approved') {
-          return res.status(409).json({success:false,message:'小U大頭照尚未個別審核通過，禁止正式核准。'});
-        }
-
         const summary = summarizeRiderApplicationDocuments(application);
         if (!summary.allApproved) {
           const unfinished = summary.documents
@@ -25176,6 +24891,10 @@ app.post(
             });
           }
 
+          if (currentOfficialLifecycle !== RIDER_V4_LIFECYCLE.RESTRICTED || officialRider.credentialReviewRequired !== true) {
+            return res.status(409).json({success:false,message:'正式小U資格狀態已變更，請重新確認其他資格限制後再完成複審。'});
+          }
+
           const previousLifecycleRaw = String(
             application.credentialMaintenancePreviousLifecycleStatus ||
             RIDER_V4_LIFECYCLE.TRAINING
@@ -25192,6 +24911,7 @@ app.post(
             requestedRestoreLifecycle === RIDER_V4_LIFECYCLE.ACTIVE &&
             application.credentialMaintenancePreviousCanAcceptOrders === true &&
             isRiderV4OnboardingComplete(officialRider) &&
+            officialRider.onboardingRequired === false &&
             officialRider.certifications?.basic === true;
 
           const restoredLifecycle =
@@ -25207,9 +24927,6 @@ app.post(
             restoredLifecycle === RIDER_V4_LIFECYCLE.ACTIVE &&
             canRestoreActive;
 
-          const photoRequestedDuringMaintenance =
-            application.credentialMaintenanceProfilePhotoRequested === true || Number(application.profilePhoto?.supplementRequestedAtMs || 0)>Number(application.credentialMaintenanceCompletedAtMs || 0);
-          const maintenancePhoto = application.profilePhoto || {};
           const officialUpdate = {
             status: restoredStatus,
             lifecycleStatus: restoredLifecycle,
@@ -25245,17 +24962,13 @@ app.post(
             updatedAtMs: nowMs,
           };
 
-          if (photoRequestedDuringMaintenance) {
-            officialUpdate.profilePhoto = {
-              ...maintenancePhoto,
-              source:'credential_maintenance_approved',
-              updatedAtMs:nowMs,
-            };
-            officialUpdate.profilePhotoUpdatedAtMs = nowMs;
-          }
           // RC4-HF1: 恢復資格也必須與 application/Presence 同步完成，
           // 不可先讓 rider ACTIVE 後在 application 留下需補件狀態。
           const resumeBatch = db.batch();
+          const completionNotificationId=crypto.randomUUID();
+          const completionReason=reason || '正式小U必要證件複審已完成。';
+          const completionContent=buildRiderApplicationNotificationContent('credential_approved',completionReason);
+          resumeBatch.create(db.collection('riderApplicationNotifications').doc(completionNotificationId),{notificationId:completionNotificationId,riderId:String(application.riderId||application.phone||officialRiderDoc.id),applicationId:String(application.applicationId||application.riderId||officialRiderDoc.id),riderName:application.name||'',type:'credential_approved',title:completionContent.title,body:completionContent.body,reason:completionReason,metadata:{restoredLifecycle,restoredCanAcceptOrders},channels:{inApp:true,webPush:false,line:false},createdAt:admin.firestore.FieldValue.serverTimestamp(),createdAtMs:nowMs});
           resumeBatch.update(officialRiderDoc.ref, officialUpdate, {lastUpdateTime:officialRiderDoc.updateTime});
           resumeBatch.update(applicationDoc.ref, {
             status: restoredStatus,
@@ -25266,11 +24979,19 @@ app.post(
             documentReviewStatus: 'approved',
             supplementReason: '',
             credentialMaintenanceActive: false,
+            profilePhotoRequired: false,
             credentialMaintenanceProfilePhotoRequested: false,
             credentialMaintenanceProfilePhotoRequestedAtMs: 0,
             credentialMaintenanceCompletedAt: admin.firestore.FieldValue.serverTimestamp(),
             credentialMaintenanceCompletedAtMs: nowMs,
             credentialMaintenanceCompletedBy: operator,
+            lastApplicationNotificationId:completionNotificationId,
+            lastApplicationNotificationType:'credential_approved',
+            lastApplicationNotificationTitle:completionContent.title,
+            lastApplicationNotificationBody:completionContent.body,
+            lastApplicationNotificationAt:admin.firestore.FieldValue.serverTimestamp(),
+            lastApplicationNotificationAtMs:nowMs,
+            notificationUnreadCount:admin.firestore.FieldValue.increment(1),
             reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
             reviewedAtMs: nowMs,
             updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -25289,18 +25010,6 @@ app.post(
             { merge: true }
           );
           await resumeBatch.commit();
-          if (photoRequestedDuringMaintenance && RIDER_V2_MIRROR_TO_LEGACY_RIDERS) {
-            try {
-              await db.collection('riders').doc(officialRiderDoc.id).set({
-                profilePhoto:officialUpdate.profilePhoto,
-                profilePhotoUpdatedAtMs:nowMs,
-                updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-                updatedAtMs:nowMs,
-              }, {merge:true});
-            } catch (mirrorError) {
-              console.warn('⚠️ 證件複審大頭照舊資料鏡像失敗：', mirrorError?.message || mirrorError);
-            }
-          }
           try {
             const refreshedOfficialRiderDoc = await officialRiderDoc.ref.get();
             riders[officialRiderDoc.id] = {
@@ -25312,6 +25021,7 @@ app.post(
           const freshDoc = await applicationDoc.ref.get();
           const freshApplication = freshDoc.data() || {};
 
+          try {
           await writeRiderApplicationReviewEvent({
             application: freshApplication,
             type: 'credential_maintenance_approved',
@@ -25325,13 +25035,15 @@ app.post(
           await notifyRiderApplicationReviewUpdate(
             freshApplication,
             'credential_approved',
-            reason || '正式小U補件複審已完成。',
+            completionReason,
             {
+              committedNotificationId:completionNotificationId,
               restoredLifecycle,
               restoredCanAcceptOrders,
             }
           );
 
+          } catch (notificationError) { console.warn('證件複審已完成，通知或紀錄寫入失敗',notificationError?.message); }
           return res.json({
             success: true,
             message: restoredCanAcceptOrders
@@ -25351,6 +25063,10 @@ app.post(
             canAcceptOrders: false,
             onboardingRequired: true,
             approved: true,
+            profilePhotoRequired: false,
+            credentialMaintenanceProfilePhotoRequested: false,
+            credentialMaintenanceProfilePhotoRequestedAtMs: 0,
+            supplementReason: '',
             documentReviewStatus: 'approved',
             officialRiderCollection: RIDER_V2_COLLECTIONS.riders,
             officialRiderId: approvedRider.riderId,
@@ -25537,9 +25253,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
     const compulsoryInsuranceExpiryDate = String(
       req.body?.compulsoryInsuranceExpiryDate || ''
     ).trim();
-    const requestedProfilePhoto = req.body?.profilePhoto && typeof req.body.profilePhoto === 'object'
-      ? req.body.profilePhoto
-      : null;
+    if (req.body?.profilePhoto) return res.status(410).json({success:false,message:'大頭照補件已取消，請更新騎士端。'});
 
     if (!/^09\d{8}$/.test(phone)) {
       return res.status(400).json({
@@ -25559,7 +25273,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
     const application = applicationDoc.data() || {};
     const officialRef = db.collection(RIDER_V2_COLLECTIONS.riders).doc(phone);
     const officialSnapshot = await officialRef.get();
-    if (officialSnapshot.exists || application.credentialMaintenanceActive === true) {
+    if (officialSnapshot.exists || application.credentialMaintenanceActive === true || req.headers?.authorization) {
       const auth = await verifyRiderFirebaseIdToken(req);
       if (!auth.ok || auth.decodedToken?.role !== 'rider' || String(auth.decodedToken?.riderDocId || '') !== phone) {
         return res.status(403).json({success:false,code:'SUPPLEMENT_IDENTITY_REQUIRED',message:'請使用相同小U帳號登入後再補件。'});
@@ -25568,7 +25282,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
     const operationId = String(req.body?.operationId || '');
     if (!/^[a-zA-Z0-9_-]{16,100}$/.test(operationId)) return res.status(400).json({success:false,message:'補件操作識別無效，請更新騎士端。'});
     const receiptRef = applicationDoc.ref.collection('supplementOperations').doc(operationId);
-    const fingerprint = crypto.createHash('sha256').update(JSON.stringify({documents,requestedProfilePhoto,compulsoryInsuranceExpiryDate})).digest('hex');
+    const fingerprint = crypto.createHash('sha256').update(JSON.stringify({documents,requestedProfilePhoto:null,compulsoryInsuranceExpiryDate})).digest('hex');
     const receipt = await receiptRef.get();
     if (receipt.exists) return receipt.data().fingerprint === fingerprint ? res.json({success:true,replayed:true,message:'補件已送出。'}) : res.status(409).json({success:false,message:'補件操作識別已使用。'});
 
@@ -25589,55 +25303,19 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       )
       .map(item => item.documentKey);
 
-    const photoNeedsSupplement = getRiderProfilePhotoReview(application)?.needsUpload === true;
-    if (!allowedKeys.length && !photoNeedsSupplement) {
-      return res.status(409).json({
-        success: false,
-        message: '目前沒有需要補交的證件或大頭照。',
-      });
-    }
-    // 大頭照審核是 V4 獨立項目，禁止任意替換尚未被要求補件的照片。
-    if (requestedProfilePhoto && !photoNeedsSupplement) {
-      return res.status(409).json({
-        success:false, code:'PROFILE_PHOTO_SUPPLEMENT_NOT_REQUESTED',
-        message:'目前沒有要求重新拍攝大頭照，請重新整理申請進度。'
-      });
-    }
-    if (requestedProfilePhoto && req.body?.photoAuthenticityDeclared !== true) {
-      return res.status(400).json({
-        success:false, code:'PHOTO_AUTHENTICITY_DECLARATION_REQUIRED',
-        message:'補拍大頭照時必須確認照片為本人真實照片，且未使用 AI 生成或變造。'
-      });
-    }
-    if (!requestedProfilePhoto && !Object.keys(documents).length) {
-      return res.status(400).json({
-        success:false, message:'請先選擇需要補交的資料。'
-      });
-    }
-
-    // Only-photo supplement must bypass the old document validator, which rejects empty documents.
-    const validation = Object.keys(documents).length
-      ? await validateRiderApplicationDocumentSubset(documents,phone,allowedKeys)
-      : {ok:true,documents:{}};
+    if (!allowedKeys.length) return res.status(409).json({success:false,message:'目前沒有需要補交的證件，請重新整理進度。'});
+    const validation = await validateRiderApplicationDocumentSubset(documents,phone,allowedKeys);
     if (!validation.ok) {
       return res.status(400).json({
         success: false,
         message: validation.message,
       });
     }
-    // 經過原有 storagePath／bucket／metadata／檔案存在性驗證，不直接信任前端的照片路徑。
-    const profilePhotoResult = requestedProfilePhoto
-      ? await validateRiderProfilePhoto(requestedProfilePhoto, phone)
-      : null;
-    if (profilePhotoResult && !profilePhotoResult.ok) {
-      return res.status(400).json({success:false, code:'PROFILE_PHOTO_SUPPLEMENT_INVALID', message:profilePhotoResult.message});
-    }
-
     const freshUpload = (key,newItem,oldItem={}) => {
       const state=getRiderSupplementItemState(application,key,oldItem);
       return Boolean(newItem.storagePath) && newItem.storagePath!==oldItem.storagePath && newItem.storagePath!==oldItem.previousStoragePath && Number(newItem.storageCreatedAtMs || 0)>0 && Number(newItem.storageCreatedAtMs)>=state.requestedAtMs;
     };
-    if (Object.entries(validation.documents).some(([key,item])=>!freshUpload(key,item,application.documents?.[key])) || (profilePhotoResult?.ok&&!freshUpload(RIDER_PROFILE_PHOTO_KEY,profilePhotoResult.profilePhoto,application.profilePhoto))) return res.status(409).json({success:false,code:'SUPPLEMENT_FRESH_UPLOAD_REQUIRED',message:'請重新拍攝或選擇檔案並上傳，本次補件不得沿用舊檔案。'});
+    if (Object.entries(validation.documents).some(([key,item])=>!freshUpload(key,item,application.documents?.[key]))) return res.status(409).json({success:false,code:'SUPPLEMENT_FRESH_UPLOAD_REQUIRED',message:'請重新拍攝或選擇檔案並上傳，本次補件不得沿用舊檔案。'});
     const includesInsurance = Object.prototype.hasOwnProperty.call(
       validation.documents,
       'compulsoryInsurance'
@@ -25671,7 +25349,10 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       supplementSubmittedAt:
         admin.firestore.FieldValue.serverTimestamp(),
       supplementSubmittedAtMs: nowMs,
-      lastSupplementDocumentKeys: [...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? [RIDER_PROFILE_PHOTO_KEY] : [])],
+      lastSupplementDocumentKeys: Object.keys(validation.documents),
+      profilePhotoRequired:false,
+      credentialMaintenanceProfilePhotoRequested:false,
+      credentialMaintenanceProfilePhotoRequestedAtMs:0,
     };
 
     if (includesInsurance) {
@@ -25696,32 +25377,6 @@ app.post('/api/rider/application-supplement', async (req, res) => {
         supplementRequestReason: previous.supplementRequestReason || previous.reviewReason || "",
       };
     }
-    if (profilePhotoResult?.ok) {
-      const oldPhoto = application.profilePhoto || {};
-      update.profilePhoto = {
-        ...profilePhotoResult.profilePhoto,
-        reviewStatus:'pending',
-        reviewReason:'',
-        reviewedBy:'',
-        reviewedAtMs:0,
-        previousStoragePath:String(oldPhoto.storagePath || '').trim(),
-        previousReviewReason:cleanText(oldPhoto.reviewReason || '', 500),
-        supplementVersion:Number(oldPhoto.supplementVersion || 0) + 1,
-        supplementRequestedAtMs:getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,oldPhoto).requestedAtMs || nowMs,
-        supplementRequestReason:oldPhoto.supplementRequestReason || oldPhoto.reviewReason || "",
-        resubmittedAtMs:nowMs,
-        source:'application_profile_photo_supplement',
-      };
-      update.profilePhotoUploadedAtMs=nowMs;
-      update.photoAuthenticity={
-        declaredGenuine:true,
-        declarationVersion:'rider-application-declarations-v1',
-        reviewStatus:'pending',
-        declaredAtMs:nowMs,
-        declarationSource:'profile_photo_supplement',
-      };
-    }
-
     const committedNotificationId=crypto.randomUUID();
     const submittedContent=buildRiderApplicationNotificationContent('supplement_submitted');
     const result = await db.runTransaction(async tx => {
@@ -25732,19 +25387,16 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       const eligible = new Set(summarizeRiderApplicationDocuments(current).documents.filter(item=>item.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(item=>item.documentKey));
       const same = (a,b) => {a=a||{};b=b||{};return ['storagePath','reviewStatus','supplementVersion','reviewedAtMs','reviewReason','supplementRequestedAtMs','supplementRequestReason'].every(k=>String(a[k]??'')===String(b[k]??''));};
       if (Object.keys(validation.documents).some(k=>!eligible.has(k)||!same(current.documents?.[k],application.documents?.[k]))) return 'conflict';
-      if (profilePhotoResult?.ok && (getRiderProfilePhotoReview(current)?.needsUpload!==true || !same(current.profilePhoto,application.profilePhoto) || getRiderProfilePhotoReview(current).supplementRequestedAtMs!==getRiderProfilePhotoReview(application).supplementRequestedAtMs)) return 'conflict';
-      if (maintenanceActive && !official.exists) return 'conflict';
+      if (maintenanceActive && (!official.exists || official.data()?.credentialReviewRequired!==true)) return 'conflict';
       const projected = {...current,documents:{...current.documents}};
       for (const k of Object.keys(validation.documents)) projected.documents[k]=update[`documents.${k}`];
-      if (update.profilePhoto) projected.profilePhoto=update.profilePhoto;
       const summary=summarizeRiderApplicationDocuments(projected);
-      const photoOutstanding=getRiderProfilePhotoReview(projected)?.needsUpload===true;
-      const outstanding=summary.hasSupplementRequest||photoOutstanding;
+      const outstanding=summary.hasSupplementRequest;
       tx.update(applicationDoc.ref,{...update,lastApplicationNotificationId:committedNotificationId,lastApplicationNotificationType:'supplement_submitted',lastApplicationNotificationTitle:submittedContent.title,lastApplicationNotificationBody:submittedContent.body,lastApplicationNotificationAt:admin.firestore.FieldValue.serverTimestamp(),lastApplicationNotificationAtMs:nowMs,notificationUnreadCount:admin.firestore.FieldValue.increment(1),status:outstanding?'needs_supplement':'under_review',reviewStatus:outstanding?'needs_supplement':'under_review',documentReviewStatus:summary.hasSupplementRequest?'needs_supplement':summary.allApproved?'approved':'pending',lifecycleStatus:maintenanceActive?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,approved:maintenanceActive,canAcceptOrders:false,supplementReason:getRiderSupplementProgress(projected,summary).reasons});
       if (maintenanceActive) {
         const r=official.data()||{};
         const lifecycle=getRiderV4LifecycleStatus(r);
-        const protectedStatus=isBlockedRiderData(r)||[RIDER_V4_LIFECYCLE.SUSPENDED,RIDER_V4_LIFECYCLE.BANNED,RIDER_V4_LIFECYCLE.REJECTED].includes(lifecycle);
+        const protectedStatus=isBlockedRiderData(r)||lifecycle!==RIDER_V4_LIFECYCLE.RESTRICTED;
         tx.set(officialRef,{...(protectedStatus?{}:{status:'restricted',lifecycleStatus:RIDER_V4_LIFECYCLE.RESTRICTED}),canAcceptOrders:false,acceptingOrders:false,credentialReviewRequired:true,credentialReviewSubmittedAtMs:nowMs,...(includesInsurance?{pendingCompulsoryInsuranceExpiryDate:compulsoryInsuranceExpiryDate}:{}),updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
       }
       tx.create(db.collection('riderApplicationNotifications').doc(committedNotificationId),{notificationId:committedNotificationId,riderId:String(current.riderId||current.phone||phone),applicationId:String(current.applicationId||current.riderId||phone),riderName:current.name||'',type:'supplement_submitted',title:submittedContent.title,body:submittedContent.body,reason:'',metadata:{documentKeys:update.lastSupplementDocumentKeys,credentialMaintenance:maintenanceActive},channels:{inApp:true,webPush:false,line:false},createdAt:admin.firestore.FieldValue.serverTimestamp(),createdAtMs:nowMs});
@@ -25761,7 +25413,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       type: 'supplement_submitted',
       operator: 'applicant',
       metadata: {
-        documentKeys: [...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? ['profilePhoto'] : [])],
+        documentKeys: Object.keys(validation.documents),
         compulsoryInsuranceExpiryDate: includesInsurance
           ? compulsoryInsuranceExpiryDate
           : '',
@@ -25774,7 +25426,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       '',
       {
         committedNotificationId,
-        documentKeys: [...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? ['profilePhoto'] : [])],
+        documentKeys: Object.keys(validation.documents),
         compulsoryInsuranceExpiryDate: includesInsurance
           ? compulsoryInsuranceExpiryDate
           : '',
@@ -25791,7 +25443,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
             `📎 小U補件已送出\n\n` +
             `姓名：${freshApplication.name || '-'}\n` +
             `申請編號：${freshApplication.riderId || phone}\n` +
-            `補件項目：${[...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? ['profilePhoto'] : [])]
+            `補件項目：${Object.keys(validation.documents)
               .map(key => RIDER_DOCUMENT_LABELS[key] || RIDER_UPLOAD_LABELS[key] || key)
               .join('、')}\n` +
             (includesInsurance
@@ -25878,10 +25530,9 @@ app.get('/api/rider/application-status', async (req, res) => {
         riderId: rider.riderId || officialDoc.id,
         name: rider.name || application.name || '',
         approved: rider.approved === true,
-        reviewStatus:
-          application.reviewStatus || rider.reviewStatus || rider.status || '',
+        reviewStatus: maintenanceActive ? presentation.status : application.reviewStatus || rider.reviewStatus || rider.status || '',
         status: maintenanceActive
-          ? application.status || rider.status || ''
+          ? presentation.status
           : rider.status || application.status || '',
         lifecycleStatus,
         canAcceptOrders: canRiderAcceptOrdersV4(rider),
@@ -25898,7 +25549,6 @@ app.get('/api/rider/application-status', async (req, res) => {
           ''
         ).trim(),
         credentialMaintenanceActive: maintenanceActive,
-        profilePhotoReview: getRiderProfilePhotoReview(application),
         documents: serializeRiderApplicationDocumentsForClient(application),
         documentSummary: {
           totalCount: presentation.documentSummary.totalCount,
@@ -25950,7 +25600,7 @@ app.get('/api/rider/application-status', async (req, res) => {
         message: canSupplement
           ? '你的資格文件需要補件，請依各項說明重新上傳。補件與複審完成前暫停新任務資格。'
           : maintenanceWaiting
-            ? '補件已送出，UBee 正在重新審核；完成前暫停新任務資格。'
+            ? '目前無待上傳證件，UBee 正在確認複審；完成前暫停新任務資格。'
             : lifecycleStatus === RIDER_V4_LIFECYCLE.TRAINING
               ? '審核已通過，請登入騎士端完成數位入職。'
               : lifecycleStatus === RIDER_V4_LIFECYCLE.ACTIVE
@@ -25962,10 +25612,8 @@ app.get('/api/rider/application-status', async (req, res) => {
     }
 
     if (applicationDoc.exists) {
-      const status = String(application.status || 'pending').toLowerCase();
-      const presentation = getRiderApplicationLifecyclePresentation(
-        application
-      );
+      const presentation = getRiderApplicationLifecyclePresentation(application);
+      const status = presentation.status;
       const notifications = await listRiderApplicationNotifications(
         application,
         10
@@ -25987,8 +25635,7 @@ app.get('/api/rider/application-status', async (req, res) => {
         riderId: application.riderId || applicationDoc.id,
         name: application.name || '',
         approved: application.approved === true,
-        reviewStatus:
-          application.reviewStatus || application.status || '',
+        reviewStatus: status,
         status,
         lifecycleStatus:
           application.lifecycleStatus ||
@@ -26004,7 +25651,6 @@ app.get('/api/rider/application-status', async (req, res) => {
         ).trim(),
         credentialMaintenanceActive:
           application.credentialMaintenanceActive === true,
-        profilePhotoReview: getRiderProfilePhotoReview(application),
         documents: serializeRiderApplicationDocumentsForClient(application),
         documentSummary: {
           totalCount: presentation.documentSummary.totalCount,
@@ -31261,11 +30907,6 @@ function buildApprovedRiderV2(application, approvedBy) {
         application.emergencyContact?.phone || ''
       ),
     },
-
-    profilePhoto: application.profilePhoto && typeof application.profilePhoto === 'object'
-      ? { ...application.profilePhoto, source:'application' }
-      : null,
-    profilePhotoUpdatedAtMs: Number(application.profilePhoto?.uploadedAtMs || nowMs),
 
     identityVerified: true,
     driverLicenseVerified: true,
