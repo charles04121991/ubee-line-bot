@@ -24659,10 +24659,11 @@ app.post(
       const application = applicationDoc.data() || {};
       const status = String(application.status || 'pending').toLowerCase();
       const nowMs = Date.now();
+      if (req.body?.expectedUpdatedAtMs !== undefined && Number(req.body.expectedUpdatedAtMs)!==Number(application.updatedAtMs||0)) return res.status(409).json({success:false,message:'案件已更新，請重新載入明細後再審核。'});
 
       // Review V4: explicit profile-photo review, independent of document review.
       if (action === 'mark_profile_photo') {
-        if (['training','approved','active','rejected'].includes(status)) {
+        if (status==='rejected'||(application.credentialMaintenanceActive!==true&&['training','approved','active'].includes(status))) {
           return res.status(409).json({success:false,message:'此申請狀態不可修改大頭照審核。'});
         }
         if (!String(application.profilePhoto?.storagePath || '').trim()) {
@@ -24680,6 +24681,7 @@ app.post(
             message:'大頭照補件請使用「批次要求補件」，確保正式小U資格與通知同步。',
           });
         }
+        if (application.profilePhoto?.reviewStatus==='needs_supplement') return res.status(409).json({success:false,message:'請等待小U重新上傳大頭照。'});
         await applicationDoc.ref.update({
           'profilePhoto.reviewStatus':photoStatus,
           'profilePhoto.reviewReason':photoStatus === 'needs_supplement' ? reason : '',
@@ -24688,7 +24690,7 @@ app.post(
           reviewedAtMs:nowMs,
           updatedAtMs:nowMs,
           updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-        });
+        }, {lastUpdateTime:applicationDoc.updateTime});
         let freshDoc = await applicationDoc.ref.get();
         const freshPhotoApplication = freshDoc.data() || {};
         if (photoStatus === 'approved' &&
@@ -24716,7 +24718,7 @@ app.post(
       }
 
       if (action === 'mark_document') {
-        if (['training', 'approved', 'active'].includes(status)) {
+        if (application.credentialMaintenanceActive!==true&&['training', 'approved', 'active'].includes(status)) {
           return res.status(409).json({
             success: false,
             message: '此申請已通過審核，不能再修改證件狀態。',
@@ -24752,6 +24754,7 @@ app.post(
           });
         }
 
+        if (!application.documents?.[documentKey]?.storagePath || application.documents[documentKey].reviewStatus==='needs_supplement') return res.status(409).json({success:false,message:'請等待小U重新上傳指定證件。'});
         await applicationDoc.ref.update({
           [`documents.${documentKey}.reviewStatus`]: documentStatus,
           [`documents.${documentKey}.reviewReason`]:
@@ -24764,7 +24767,7 @@ app.post(
           reviewedAtMs: nowMs,
           updatedAt: admin.firestore.FieldValue.serverTimestamp(),
           updatedAtMs: nowMs,
-        });
+        }, {lastUpdateTime:applicationDoc.updateTime});
 
         let freshDoc = await applicationDoc.ref.get();
         let freshApplication = freshDoc.data() || {};
@@ -24822,7 +24825,7 @@ app.post(
           overallUpdate.supplementReason = '';
         }
 
-        await applicationDoc.ref.set(overallUpdate, { merge: true });
+        await applicationDoc.ref.update(overallUpdate, {lastUpdateTime:freshDoc.updateTime});
         freshDoc = await applicationDoc.ref.get();
         freshApplication = freshDoc.data() || {};
 
@@ -25135,7 +25138,7 @@ app.post(
             message:'申請人自述警示帳戶尚未有正式解除查證紀錄，禁止核准或建立正式小U資格。',
           });
         }
-        if (['training', 'approved', 'active'].includes(status)) {
+        if (application.credentialMaintenanceActive!==true&&['training', 'approved', 'active'].includes(status)) {
           return res.status(409).json({
             success: false,
             message: '此申請已經通過審核，不需要重複操作。',
@@ -25308,7 +25311,7 @@ app.post(
           // RC4-HF1: 恢復資格也必須與 application/Presence 同步完成，
           // 不可先讓 rider ACTIVE 後在 application 留下需補件狀態。
           const resumeBatch = db.batch();
-          resumeBatch.set(officialRiderDoc.ref, officialUpdate, { merge: true });
+          resumeBatch.update(officialRiderDoc.ref, officialUpdate, {lastUpdateTime:officialRiderDoc.updateTime});
           resumeBatch.update(applicationDoc.ref, {
             status: restoredStatus,
             reviewStatus: 'approved',
@@ -25609,6 +25612,21 @@ app.post('/api/rider/application-supplement', async (req, res) => {
     }
 
     const application = applicationDoc.data() || {};
+    const officialRef = db.collection(RIDER_V2_COLLECTIONS.riders).doc(phone);
+    const officialSnapshot = await officialRef.get();
+    if (officialSnapshot.exists || application.credentialMaintenanceActive === true) {
+      const auth = await verifyRiderFirebaseIdToken(req);
+      if (!auth.ok || auth.decodedToken?.role !== 'rider' || String(auth.decodedToken?.riderDocId || '') !== phone) {
+        return res.status(403).json({success:false,code:'SUPPLEMENT_IDENTITY_REQUIRED',message:'請使用相同小U帳號登入後再補件。'});
+      }
+    }
+    const operationId = String(req.body?.operationId || '');
+    if (!/^[a-zA-Z0-9_-]{16,100}$/.test(operationId)) return res.status(400).json({success:false,message:'補件操作識別無效，請更新騎士端。'});
+    const receiptRef = applicationDoc.ref.collection('supplementOperations').doc(operationId);
+    const fingerprint = crypto.createHash('sha256').update(JSON.stringify({documents,requestedProfilePhoto,compulsoryInsuranceExpiryDate})).digest('hex');
+    const receipt = await receiptRef.get();
+    if (receipt.exists) return receipt.data().fingerprint === fingerprint ? res.json({success:true,replayed:true,message:'補件已送出。'}) : res.status(409).json({success:false,message:'補件操作識別已使用。'});
+
     const applicationStatus = String(application.status || '').toLowerCase();
     if (applicationStatus === 'rejected') {
       return res.status(409).json({
@@ -25687,7 +25705,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       const expiry = new Date(
         `${compulsoryInsuranceExpiryDate}T23:59:59+08:00`
       );
-      if (Number.isNaN(expiry.getTime()) || expiry.getTime() < Date.now()) {
+      if (Number.isNaN(expiry.getTime()) || new Date(expiry.getTime()+8*3600000).toISOString().slice(0,10)!==compulsoryInsuranceExpiryDate || expiry.getTime() < Date.now()) {
         return res.status(400).json({
           success: false,
           message: '新的強制險到期日必須是今天或未來日期。',
@@ -25750,109 +25768,37 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       };
     }
 
-    // 照片補件只在管理端明確標記為 needs_supplement 時才可寫入。
-    // 使用交易防止審核人員在拍照期間已核准／變更狀態後舊請求覆蓋新照片。
-    if (profilePhotoResult?.ok) {
-      let photoConflict=false;
-      await db.runTransaction(async tx=>{
-        const latest=await tx.get(applicationDoc.ref);
-        const current=latest.exists ? (latest.data() || {}) : {};
-        if (!latest.exists || String(current.profilePhoto?.reviewStatus || '').toLowerCase()!=='needs_supplement' ||
-            ['approved','training','active','rejected'].includes(String(current.status || '').toLowerCase())) {
-          photoConflict=true;
-          return;
-        }
-        tx.update(applicationDoc.ref,update);
-      });
-      if (photoConflict) return res.status(409).json({success:false,code:'PHOTO_SUPPLEMENT_REVIEW_CHANGED',message:'大頭照審核狀態已變更，請重新整理申請進度。'});
-    } else {
-      let documentConflict=false;
-      await db.runTransaction(async tx=>{
-        const latest=await tx.get(applicationDoc.ref);
-        const current=latest.exists ? (latest.data() || {}) : {};
-        const eligible=new Set(summarizeRiderApplicationDocuments(current).documents.filter(item=>item.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(item=>item.documentKey));
-        if(!latest.exists || String(current.status||'').toLowerCase()==='rejected' || Object.keys(validation.documents).some(key=>!eligible.has(key)||Number(current.documents?.[key]?.supplementVersion||0)!==Number(application.documents?.[key]?.supplementVersion||0)||String(current.documents?.[key]?.storagePath||'')!==String(application.documents?.[key]?.storagePath||''))){documentConflict=true;return;}
-        tx.update(applicationDoc.ref,update);
-      });
-      if(documentConflict)return res.status(409).json({success:false,code:'DOCUMENT_SUPPLEMENT_REVIEW_CHANGED',message:'證件審核狀態已變更，請重新整理申請進度。'});
-    }
-    let freshDoc = await applicationDoc.ref.get();
-    let freshApplication = freshDoc.data() || {};
-    const freshSummary = summarizeRiderApplicationDocuments(freshApplication);
-    const photoStillNeedsSupplement =
-      freshApplication.profilePhotoRequired === true &&
-      String(freshApplication.profilePhoto?.reviewStatus || '').toLowerCase() === 'needs_supplement';
-    const anySupplementOutstanding = freshSummary.hasSupplementRequest || photoStillNeedsSupplement;
-
-    await applicationDoc.ref.set(
-      {
-        status: anySupplementOutstanding
-          ? 'needs_supplement'
-          : 'under_review',
-        reviewStatus: anySupplementOutstanding
-          ? 'needs_supplement'
-          : 'under_review',
-        documentReviewStatus: freshSummary.hasSupplementRequest
-          ? 'needs_supplement'
-          : freshSummary.allApproved ? 'approved' : 'pending',
-        lifecycleStatus: maintenanceActive
-          ? RIDER_V4_LIFECYCLE.RESTRICTED
-          : RIDER_V4_LIFECYCLE.UNDER_REVIEW,
-        approved: maintenanceActive,
-        canAcceptOrders: false,
-        supplementReason: [
-          ...freshSummary.documents
-            .filter(item => item.reviewStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT)
-            .map(item => `${item.label}：${item.reviewReason}`),
-          ...(photoStillNeedsSupplement
-            ? [`小U大頭照：${cleanText(freshApplication.profilePhoto?.reviewReason || '',500)}`]
-            : []),
-        ].join('\n'),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAtMs: Date.now(),
-      },
-      { merge: true }
-    );
-
-    freshDoc = await applicationDoc.ref.get();
-    freshApplication = freshDoc.data() || {};
-
-    if (maintenanceActive) {
-      const officialRiderDoc =
-        await getOfficialRiderDocumentForApplication(freshApplication, phone);
-      if (officialRiderDoc) {
-        await officialRiderDoc.ref.set(
-          {
-            status: 'restricted',
-            lifecycleStatus: RIDER_V4_LIFECYCLE.RESTRICTED,
-            canAcceptOrders: false,
-            online: false,
-            acceptingOrders: false,
-            credentialReviewRequired: true,
-            credentialReviewSubmittedAt:
-              admin.firestore.FieldValue.serverTimestamp(),
-            credentialReviewSubmittedAtMs: nowMs,
-            pendingCompulsoryInsuranceExpiryDate: includesInsurance
-              ? compulsoryInsuranceExpiryDate
-              : String(
-                  officialRiderDoc.data()?.pendingCompulsoryInsuranceExpiryDate ||
-                  ''
-                ).trim(),
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-            updatedAtMs: nowMs,
-          },
-          { merge: true }
-        );
-        try {
-          const refreshedOfficialRiderDoc = await officialRiderDoc.ref.get();
-          riders[officialRiderDoc.id] = {
-            id: refreshedOfficialRiderDoc.id,
-            ...(refreshedOfficialRiderDoc.data() || {}),
-          };
-        } catch (_) {}
+    const result = await db.runTransaction(async tx => {
+      const [latest, official, prior] = await Promise.all([tx.get(applicationDoc.ref),tx.get(officialRef),tx.get(receiptRef)]);
+      if (prior.exists) return prior.data().fingerprint === fingerprint ? 'replayed' : 'conflict';
+      const current = latest.data() || {};
+      if (!latest.exists || String(current.status || '').toLowerCase() === 'rejected' || current.credentialMaintenanceActive !== application.credentialMaintenanceActive || official.exists !== officialSnapshot.exists) return 'conflict';
+      const eligible = new Set(summarizeRiderApplicationDocuments(current).documents.filter(item=>item.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(item=>item.documentKey));
+      const same = (a={},b={}) => ['storagePath','reviewStatus','supplementVersion','reviewedAtMs','reviewReason'].every(k=>String(a[k]??'')===String(b[k]??''));
+      if (Object.keys(validation.documents).some(k=>!eligible.has(k)||!same(current.documents?.[k],application.documents?.[k]))) return 'conflict';
+      if (profilePhotoResult?.ok && (current.profilePhotoRequired!==true || current.profilePhoto?.reviewStatus!=='needs_supplement' || !same(current.profilePhoto,application.profilePhoto))) return 'conflict';
+      if (maintenanceActive && !official.exists) return 'conflict';
+      const projected = {...current,documents:{...current.documents}};
+      for (const k of Object.keys(validation.documents)) projected.documents[k]=update[`documents.${k}`];
+      if (update.profilePhoto) projected.profilePhoto=update.profilePhoto;
+      const summary=summarizeRiderApplicationDocuments(projected);
+      const photoOutstanding=projected.profilePhotoRequired===true && projected.profilePhoto?.reviewStatus==='needs_supplement';
+      const outstanding=summary.hasSupplementRequest||photoOutstanding;
+      tx.update(applicationDoc.ref,{...update,status:outstanding?'needs_supplement':'under_review',reviewStatus:outstanding?'needs_supplement':'under_review',documentReviewStatus:summary.hasSupplementRequest?'needs_supplement':summary.allApproved?'approved':'pending',lifecycleStatus:maintenanceActive?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,approved:maintenanceActive,canAcceptOrders:false,supplementReason:[...summary.documents.filter(i=>i.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(i=>`${i.label}：${i.reviewReason}`),...(photoOutstanding?[`小U大頭照：${cleanText(projected.profilePhoto?.reviewReason||'',500)}`]:[])].join('\n')});
+      if (maintenanceActive) {
+        const r=official.data()||{};
+        const lifecycle=getRiderV4LifecycleStatus(r);
+        const protectedStatus=[RIDER_V4_LIFECYCLE.SUSPENDED,RIDER_V4_LIFECYCLE.BANNED,RIDER_V4_LIFECYCLE.REJECTED].includes(lifecycle);
+        tx.set(officialRef,{...(protectedStatus?{}:{status:'restricted',lifecycleStatus:RIDER_V4_LIFECYCLE.RESTRICTED}),canAcceptOrders:false,acceptingOrders:false,credentialReviewRequired:true,credentialReviewSubmittedAtMs:nowMs,...(includesInsurance?{pendingCompulsoryInsuranceExpiryDate:compulsoryInsuranceExpiryDate}:{}),updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
       }
-    }
-
+      tx.create(receiptRef,{fingerprint,submittedAtMs:nowMs});
+      return 'committed';
+    });
+    if(result==='conflict') return res.status(409).json({success:false,code:'SUPPLEMENT_REVIEW_CHANGED',message:'補件審核狀態已變更，請重新整理。'});
+    if(result==='replayed') return res.json({success:true,replayed:true,message:'補件已送出。'});
+    const freshApplication=(await applicationDoc.ref.get()).data()||{};
+    if(maintenanceActive){try{const fresh=await officialRef.get();riders[fresh.id]={id:fresh.id,...fresh.data()};}catch(_){}}
+    try {
     await writeRiderApplicationReviewEvent({
       application: freshApplication,
       type: 'supplement_submitted',
@@ -25878,6 +25824,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       }
     );
 
+    } catch (notificationError) { console.warn('補件已提交，通知或紀錄失敗',notificationError?.message); }
     try {
       if (LINE_ADMIN_GROUP_ID) {
         await pushToGroup(LINE_ADMIN_GROUP_ID, {
