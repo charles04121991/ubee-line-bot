@@ -1,4 +1,4 @@
-// UBee Driver V5.25.1 HF4 — Simplified Secure Rider Login (RC3 baseline)
+// UBee Driver V5.25.1 HF5 — Production Login & Authentication Recovery (RC3 baseline)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -1470,7 +1470,7 @@ async function riderAuthMiddleware(req,res,next){
     const result=await verifyRiderFirebaseIdToken(req);
     if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
     const claims=result.decodedToken||{};const docId=String(claims.riderDocId||'').trim();
-    if(claims.role!=='rider'||claims.riderAuthEpoch!==RIDER_AUTH_EPOCH||!docId||result.uid!==buildRiderFirebaseUid(docId))return res.status(401).json({success:false,code:'RIDER_REENROLL_REQUIRED',message:'請使用辦公室提供的私人啟用連結重新登入。'});
+    if(claims.role!=='rider'||claims.riderAuthEpoch!==RIDER_AUTH_EPOCH||!docId||result.uid!==buildRiderFirebaseUid(docId))return res.status(401).json({success:false,code:'RIDER_REENROLL_REQUIRED',message:'登入憑證需要更新，請重新輸入申請手機號碼登入。'});
     const doc=await db.collection(RIDER_V2_COLLECTIONS.riders).doc(docId).get();
     if(!doc.exists||!isApprovedRiderData(doc.data())||isBlockedRiderData(doc.data()))return res.status(403).json({success:false,code:'RIDER_ACCOUNT_BLOCKED',message:'小U資格目前無法使用。'});
     const trusted=buildRiderApiIdentity(doc,doc.data(),{});
@@ -7394,6 +7394,11 @@ async function findRiderByPhoneForLogin(phone) {
 
   const riderData = riderDoc.data() || {};
 
+  // HF5: never overwrite a conflicting phone on an existing rider document.
+  if (normalizePhone(riderData.phone || riderDoc.id || '') !== cleanPhone) {
+    return {ok:false,statusCode:409,code:'RIDER_PHONE_MISMATCH',message:'小U帳號資料不一致，請聯繫客服確認。'};
+  }
+
   if (isBlockedRiderData(riderData)) {
     return {
       ok: false,
@@ -7436,27 +7441,38 @@ async function findRiderByPhoneForLogin(phone) {
   };
 }
 
-// One-time, high-entropy device enrollment. Provision with the private CLI; never issue via public API.
-async function consumeRiderEnrollmentCode(phone,code){
-  if(!/^09\d{8}$/.test(phone)||! /^[a-f0-9]{48}$/.test(code))return false;
-  const hash=crypto.createHash('sha256').update(phone+':'+code).digest('hex');
-  const ref=db.collection('riderDeviceEnrollmentsV2').doc(phone);
-  return db.runTransaction(async tx=>{const doc=await tx.get(ref);const v=doc.data()||{};
-    if(!doc.exists||v.usedAtMs||Number(v.expiresAtMs||0)<=Date.now()||! /^[a-f0-9]{64}$/.test(String(v.hash||'')))return false;
-    if(!crypto.timingSafeEqual(Buffer.from(hash,'hex'),Buffer.from(v.hash,'hex')))return false;
-    tx.update(ref,{usedAtMs:Date.now(),hash:admin.firestore.FieldValue.delete()});return true;
-  });
+// HF5: operator explicitly selected phone-number-only login. This identifies an account,
+// NOT the human holding the phone. Anyone knowing an approved rider's number can impersonate them.
+// Keep Firebase bearer checks for every protected API; never promote an application or bypass suspension.
+// A bounded per-process IP throttle reduces bulk probing, but cannot prevent targeted impersonation.
+const riderPhoneLoginBuckets = new Map();
+function allowRiderPhoneLoginAttempt(req, nowMs=Date.now()) {
+  const key=String(req.ip || req.socket?.remoteAddress || 'unknown');
+  let bucket=riderPhoneLoginBuckets.get(key);
+  if(!bucket || bucket.until<=nowMs){
+    if(riderPhoneLoginBuckets.size>=10000){
+      for(const [k,v] of riderPhoneLoginBuckets) if(v.until<=nowMs) riderPhoneLoginBuckets.delete(k);
+      if(riderPhoneLoginBuckets.size>=10000 && !riderPhoneLoginBuckets.has(key)) return false;
+    }
+    bucket={count:0,until:nowMs+5*60000};riderPhoneLoginBuckets.set(key,bucket);
+  }
+  if(bucket.count>=60)return false;
+  bucket.count++;return true;
 }
 app.post('/api/rider/login',async(req,res)=>{
   res.setHeader('Cache-Control','no-store, private');
   try{
-    const phone=normalizePhone(req.body?.phone||'');const code=String(req.body?.enrollmentCode||'').trim().toLowerCase();
-    if(!await consumeRiderEnrollmentCode(phone,code))return res.status(401).json({success:false,code:'RIDER_ENROLLMENT_INVALID',message:'手機號碼或啟用連結不正確，或連結已使用／過期，請確認後再試。'});
+    if(!allowRiderPhoneLoginAttempt(req))return res.status(429).json({success:false,code:'RIDER_LOGIN_RATE_LIMIT',message:'登入嘗試次數過多，請稍後再試。'});
+    const phone=normalizePhone(req.body?.phone||'');
+    if(!/^09\d{8}$/.test(phone))return res.status(400).json({success:false,code:'RIDER_PHONE_INVALID',message:'手機號碼格式錯誤，請輸入 09 開頭的 10 碼手機號碼。'});
     const result=await findRiderByPhoneForLogin(phone);
     if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
-    const token=await createRiderFirebaseCustomToken(result.riderDoc);
+    const latest=result.riderDoc;
+    const rider=latest?.data?.()||{};
+    if(!latest?.exists||!isApprovedRiderData(rider)||isBlockedRiderData(rider)||normalizePhone(rider.phone||latest.id||'')!==phone)return res.status(403).json({success:false,code:'RIDER_ACCOUNT_UNAVAILABLE',message:'目前小U資格無法登入，請確認審核狀態。'});
+    const token=await createRiderFirebaseCustomToken(latest);
     return res.json({success:true,message:'登入成功。',rider:result.rider,riderId:result.rider.id,phone:result.rider.phone,...token});
-  }catch(err){console.error('Rider enrollment login failed',err?.code||err?.message);return res.status(503).json({success:false,message:'登入未完成，請聯繫辦公室重新取得啟用連結。'});}
+  }catch(err){console.error('Rider phone login failed',err?.code||err?.message);return res.status(503).json({success:false,code:'RIDER_LOGIN_UNAVAILABLE',message:'暫時無法登入，請確認網路後再試。'});}
 });
 
 // =====================================================
