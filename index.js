@@ -1,4 +1,4 @@
-// UBee Driver V5.25.1 HF1 — Supplement Upload & Lifecycle Stability (RC3 baseline)
+// UBee Driver V5.25.1 HF2 — Startup Recovery & Supplement Stability (RC3 baseline)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -1392,6 +1392,10 @@ async function verifyRiderFirebaseIdToken(req) {
         : error
     );
 
+    // A transient Admin SDK or certificate/network failure is not proof of an invalid rider credential.
+    // Fail closed either way, but do not cause clients to discard valid persistent sessions on a 503.
+    const invalidTokenCodes=new Set(['auth/id-token-expired','auth/id-token-revoked','auth/invalid-id-token','auth/user-disabled','auth/user-not-found','auth/argument-error','auth/invalid-argument']);
+    if(!invalidTokenCodes.has(String(error?.code||'')))return {ok:false,statusCode:503,code:'RIDER_AUTH_UNAVAILABLE',message:'暫時無法確認登入憑證，請確認連線後再試。'};
     return {
       ok: false,
       statusCode: 401,
@@ -1496,9 +1500,9 @@ if (WEB_PUSH_PUBLIC_KEY && WEB_PUSH_PRIVATE_KEY) {
 }
 
 const app = express();
-// RC2 test environment: only public Firebase Web SDK fields; never expose Admin credentials.
+// Rider public Firebase Web SDK configuration. Never expose Admin credentials.
 app.get('/api/rider/client-config.js',(req,res)=>{
-  res.setHeader('Cache-Control','no-store');res.type('application/javascript');
+  res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');res.type('application/javascript');
   let config=null;
   try{const raw=JSON.parse(process.env.RIDER_WEB_FIREBASE_CONFIG_JSON||'{}');
     const keys=['apiKey','authDomain','projectId','messagingSenderId','appId','storageBucket','measurementId'];
