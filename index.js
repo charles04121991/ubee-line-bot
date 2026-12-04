@@ -1,4 +1,4 @@
-// UBee Driver V5.25.0 RC2 — Comprehensive Logic Consolidation & Production Integrity (PARTIAL TEST CANDIDATE)
+// UBee Driver V5.25.0 RC3 — Credential Maintenance Lifecycle Hotfix (TEST CANDIDATE)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -1350,6 +1350,7 @@ async function validateRiderProfilePhoto(profilePhoto, phone) {
     storagePath,
     source:'application',
     uploadedAtMs:Number(item.uploadedAtMs || Date.now()),
+    storageCreatedAtMs:Date.parse(metadata.timeCreated || "") || 0,
   }};
 }
 
@@ -22130,7 +22131,8 @@ app.get('/api/rider/credential-summary', riderAuthMiddleware, async (req, res) =
     const phone = normalizePhone(rider.phone || rider.riderId || riderDoc.id || '');
     const applicationDoc = phone ? await getRiderApplicationDocumentById(phone) : null;
     const application = applicationDoc?.exists ? (applicationDoc.data() || {}) : {};
-    const documents = serializeRiderApplicationDocumentsForClient(application);
+    const photo = getRiderProfilePhotoReview(application);
+    const documents = [...serializeRiderApplicationDocumentsForClient(application), ...(photo ? [{documentKey:RIDER_PROFILE_PHOTO_KEY,label:"小U大頭照",...photo}] : [])];
 
     const approvedCount = documents.filter(item => String(item.reviewStatus || '').toLowerCase() === 'approved').length;
     const supplementCount = documents.filter(item => String(item.reviewStatus || '').toLowerCase() === 'needs_supplement').length;
@@ -22150,7 +22152,7 @@ app.get('/api/rider/credential-summary', riderAuthMiddleware, async (req, res) =
         rider.compulsoryInsuranceExpiryDate ||
         ''
       ).trim(),
-      documentReviewStatus:String(
+      documentReviewStatus: supplementCount>0 ? "needs_supplement" : pendingCount>0 ? "pending" : String(
         application.documentReviewStatus ||
         rider.documentVerificationStatus ||
         (documents.length && supplementCount===0 && pendingCount===0 ? 'approved' : 'pending')
@@ -23416,6 +23418,44 @@ function normalizeRiderDocumentReviewStatus(value) {
   return RIDER_DOCUMENT_REVIEW_STATUS.PENDING;
 }
 
+// RC3: per-item supplement cycle. Legacy photo requests retain the original hard lock.
+function getRiderSupplementItemState(application = {}, key, item = {}) {
+  item = item && typeof item === "object" ? item : {};
+  const photo = key === RIDER_PROFILE_PHOTO_KEY;
+  const raw = normalizeRiderDocumentReviewStatus(item.reviewStatus || item.status || '');
+  const explicit = Number(item.supplementRequestedAtMs || 0);
+  const legacyPhoto = photo && application.credentialMaintenanceActive === true && application.credentialMaintenanceProfilePhotoRequested === true;
+  const requestedAtMs = Math.max(explicit, legacyPhoto ? Number(application.credentialMaintenanceProfilePhotoRequestedAtMs || 0) : 0, raw === 'needs_supplement' ? Number(item.reviewedAtMs || 0) : 0);
+  const required = explicit > 0 || legacyPhoto || raw === 'needs_supplement';
+  const submittedAt = Number(item.resubmittedAtMs || 0);
+  const fresh = required && Boolean(String(item.storagePath || '').trim()) && requestedAtMs > 0 && submittedAt >= requestedAtMs;
+  const needsUpload = required && (!fresh || raw === 'needs_supplement');
+  const independentlyApproved = raw === 'approved' && Number(item.reviewedAtMs || 0) >= submittedAt && Number(item.reviewedAtMs || 0) > 0;
+  const reviewStatus = needsUpload ? 'needs_supplement' : (required && !independentlyApproved) || (photo && !String(item.storagePath || '').trim()) ? 'pending' : raw;
+  return {required, requestedAtMs, needsUpload, reviewStatus, reviewReason: needsUpload ? cleanText(item.supplementRequestReason || item.reviewReason || (photo ? '請依本次補件要求重新上傳大頭照。' : '請依本次補件要求重新上傳指定證件。'),500) : cleanText(item.reviewReason || '',500)};
+}
+function getRiderProfilePhotoReview(application = {}) {
+  if (application.profilePhotoRequired !== true && !(application.credentialMaintenanceActive === true && application.credentialMaintenanceProfilePhotoRequested === true)) return null;
+  const item = application.profilePhoto || {};
+  const state = getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,item);
+  return {required:true,reviewStatus:state.reviewStatus,reviewReason:state.reviewReason,originalName:cleanText(item.originalName || '',180),uploadedAtMs:Number(item.uploadedAtMs || 0),resubmittedAtMs:Number(item.resubmittedAtMs || 0),supplementRequestedAtMs:state.requestedAtMs,needsUpload:state.needsUpload};
+}
+function getRiderSupplementProgress(application = {}, summary = null) {
+  const docs = (summary || summarizeRiderApplicationDocuments(application)).documents;
+  const photo = getRiderProfilePhotoReview(application);
+  const items = [...docs,...(photo ? [{documentKey:RIDER_PROFILE_PHOTO_KEY,label:'小U大頭照',...photo}] : [])];
+  const needsUpload = items.filter(i=>i.reviewStatus==='needs_supplement');
+  const pending = items.filter(i=>i.reviewStatus!=='approved' && i.reviewStatus!=='needs_supplement');
+  return {needsUploadCount:needsUpload.length,pendingCount:pending.length,allApproved:items.length>0 && needsUpload.length===0 && pending.length===0,needsUploadKeys:needsUpload.map(i=>i.documentKey),reasons:needsUpload.map(i=>`${i.label}：${i.reviewReason || '請重新上傳'}`).join('\n')};
+}
+
+function buildRiderIndividualReviewUpdate(application, projected, nowMs, operator) {
+  const summary = summarizeRiderApplicationDocuments(projected);
+  const progress = getRiderSupplementProgress(projected,summary);
+  const maintenance = projected.credentialMaintenanceActive === true;
+  return {documentReviewStatus:summary.allApproved?'approved':summary.hasSupplementRequest?'needs_supplement':'pending',status:progress.needsUploadCount?'needs_supplement':'under_review',reviewStatus:progress.needsUploadCount?'needs_supplement':'under_review',lifecycleStatus:maintenance?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,approved:maintenance,canAcceptOrders:false,reviewStartedAt:application.reviewStartedAtMs?application.reviewStartedAt||null:admin.firestore.FieldValue.serverTimestamp(),reviewStartedAtMs:Number(application.reviewStartedAtMs||nowMs),reviewStartedBy:application.reviewStartedBy||operator,supplementReason:progress.reasons,reviewedAt:admin.firestore.FieldValue.serverTimestamp(),reviewedAtMs:nowMs,updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs};
+}
+
 function getRiderApplicationDocumentReviewItems(application = {}) {
   const documents =
     application.documents && typeof application.documents === 'object'
@@ -23455,7 +23495,7 @@ function getRiderApplicationDocumentReviewItems(application = {}) {
     // 管理員已明確寫入 pending / needs_supplement 時不可被舊旗標覆蓋。
     const hasExplicitReviewStatus =
       // 舊版可能預設存 pending，只有管理員有逐項審核紀錄才視為明確待審。
-      ((Number(document.reviewedAtMs || 0) > 0 || Boolean(document.reviewedBy)) &&
+      ((Number(document.reviewedAtMs || 0) > 0 || Number(document.resubmittedAtMs || 0)>0 || Boolean(document.reviewedBy)) &&
         (typeof document.reviewStatus === 'string' && document.reviewStatus.trim() !== '' ||
          typeof document.status === 'string' && document.status.trim() !== '')) ||
       String(document.reviewStatus || document.status || '').trim().toLowerCase() ===
@@ -23470,6 +23510,8 @@ function getRiderApplicationDocumentReviewItems(application = {}) {
       reviewStatus = RIDER_DOCUMENT_REVIEW_STATUS.APPROVED;
     }
 
+    const supplementState = getRiderSupplementItemState(application,documentKey,document);
+    if (supplementState.required) reviewStatus = supplementState.reviewStatus;
     const groupKey = getRiderDocumentGroupKey(documentKey);
     const group = RIDER_VERIFICATION_GROUPS[groupKey];
 
@@ -23480,8 +23522,9 @@ function getRiderApplicationDocumentReviewItems(application = {}) {
       groupKey,
       groupLabel: group?.label || '驗證資料',
       reviewStatus,
+      supplementRequestedAtMs:supplementState.requestedAtMs,
       reviewReason: cleanText(
-        document.reviewReason || document.supplementReason || '',
+        supplementState.required ? supplementState.reviewReason : document.reviewReason || document.supplementReason || '',
         500
       ),
       originalName: cleanText(document.originalName || '', 180),
@@ -23695,14 +23738,11 @@ function getRiderApplicationLifecyclePresentation(application = {}, officialRide
   const active = lifecycle === RIDER_V4_LIFECYCLE.ACTIVE;
   const training = lifecycle === RIDER_V4_LIFECYCLE.TRAINING || status === 'training';
   const rejected = lifecycle === RIDER_V4_LIFECYCLE.REJECTED || status === 'rejected';
-  const photoNeedsSupplement = application.profilePhotoRequired === true &&
-    String(application.profilePhoto?.reviewStatus || '').trim().toLowerCase() === 'needs_supplement';
-  const needsSupplement =
-    photoNeedsSupplement ||
-    status === 'needs_supplement' ||
-    String(application.reviewStatus || '').trim().toLowerCase() === 'needs_supplement' ||
-    documentSummary.hasSupplementRequest;
-
+  const maintenance = application.credentialMaintenanceActive === true || officialRider?.credentialReviewRequired === true;
+  const progress = getRiderSupplementProgress(application,documentSummary);
+  const needsSupplement = !rejected && progress.needsUploadCount > 0;
+  const previousLifecycle = String(application.credentialMaintenancePreviousLifecycleStatus || '').toUpperCase();
+  const originalActive = previousLifecycle === 'ACTIVE';
   const timeline = [
     {
       key: 'submitted',
@@ -23758,7 +23798,14 @@ function getRiderApplicationLifecyclePresentation(application = {}, officialRide
     training,
     rejected,
     needsSupplement,
-    timeline,
+    timeline: maintenance ? [
+      {key:'original',label:originalActive?'原有數位入職與正式開通紀錄保留':'原有帳號與入職紀錄保留',status:'done'},
+      {key:'requested',label:'管理端已提出補件要求',status:'done'},
+      {key:'upload',label:'重新上傳指定資料',status:needsSupplement?'action':'done'},
+      {key:'review',label:'逐項補件複審',status:needsSupplement?'waiting':progress.allApproved?'done':'current'},
+      {key:'qualification',label:'確認並恢復原有資格',status:needsSupplement||!progress.allApproved?'waiting':'current'},
+    ] : timeline,
+    supplementProgress:progress,
     documentSummary,
   };
 }
@@ -23776,6 +23823,7 @@ function serializeRiderApplicationDocumentsForClient(application = {}) {
     uploadedAtMs: item.uploadedAtMs,
     reviewedAtMs: item.reviewedAtMs,
     resubmittedAtMs: item.resubmittedAtMs,
+    supplementRequestedAtMs:item.supplementRequestedAtMs,
   }));
 }
 
@@ -23890,8 +23938,9 @@ async function listRiderApplicationReviewEvents(application = {}, limit = 40) {
     const snap = await db
       .collection('riderApplicationReviewEvents')
       .where('riderId', '==', riderId)
+      .orderBy('createdAtMs','desc')
       .limit(Math.max(1, Math.min(100, Number(limit || 40))))
-      .get();
+      .get().catch(async error=>{if(Number(error?.code)!==9)throw error;return db.collection('riderApplicationReviewEvents').where('riderId','==',riderId).limit(500).get();});
 
     return snap.docs
       .map(doc => ({ id: doc.id, ...(doc.data() || {}) }))
@@ -23930,8 +23979,9 @@ async function listRiderApplicationNotifications(application = {}, limit = 12) {
     const snap = await db
       .collection('riderApplicationNotifications')
       .where('riderId', '==', riderId)
+      .orderBy('createdAtMs','desc')
       .limit(Math.max(1, Math.min(50, Number(limit || 12))))
-      .get();
+      .get().catch(async error=>{if(Number(error?.code)!==9)throw error;return db.collection('riderApplicationNotifications').where('riderId','==',riderId).limit(500).get();});
 
     return snap.docs
       .map(doc => ({ id: doc.id, ...(doc.data() || {}) }))
@@ -23993,6 +24043,7 @@ async function serializeRiderApplicationForAdmin(applicationDoc) {
   const profilePhoto = application.profilePhoto && typeof application.profilePhoto === 'object'
     ? {
         ...application.profilePhoto,
+        ...getRiderProfilePhotoReview(application),
         previewUrl: await createRiderDocumentReviewSignedUrl(application.profilePhoto),
       }
     : null;
@@ -24036,8 +24087,9 @@ async function serializeRiderApplicationForAdmin(applicationDoc) {
       : [],
     availableTime: application.availableTime || '',
     emergencyContact: application.emergencyContact || {},
-    profilePhoto,
-    profilePhotoRequired: application.profilePhotoRequired === true,
+    profilePhoto: profilePhoto || getRiderProfilePhotoReview(application),
+    profilePhotoRequired: Boolean(getRiderProfilePhotoReview(application)),
+    supplementProgress: presentation.supplementProgress,
     applicationStage: application.applicationStage || '',
     applicationFlowVersion: application.applicationFlowVersion || '',
     status: application.status || 'submitted',
@@ -24196,6 +24248,7 @@ async function validateRiderApplicationDocumentSubset(
       reviewReason: '',
       uploadedAtMs: Number(item.uploadedAtMs || Date.now()),
       resubmittedAtMs: Date.now(),
+      storageCreatedAtMs: Date.parse(metadata.timeCreated || "") || 0,
     };
   }
 
@@ -24299,7 +24352,7 @@ async function notifyRiderApplicationReviewUpdate(
 
   const content = buildRiderApplicationNotificationContent(type, reason);
   const nowMs = Date.now();
-  const notificationId = crypto.randomUUID();
+  const notificationId = metadata.committedNotificationId || crypto.randomUUID();
   const channels = {
     inApp: true,
     webPush: false,
@@ -24307,6 +24360,7 @@ async function notifyRiderApplicationReviewUpdate(
   };
 
   try {
+    if (!metadata.committedNotificationId) {
     await db.collection('riderApplicationNotifications').doc(notificationId).set({
       notificationId,
       riderId,
@@ -24341,6 +24395,7 @@ async function notifyRiderApplicationReviewUpdate(
         },
         { merge: true }
       );
+    }
   } catch (error) {
     console.warn('⚠️ 寫入小U申請通知中心失敗：', error?.message || error);
     channels.inApp = false;
@@ -24464,6 +24519,8 @@ app.get(
       let applications = snap.docs.map(doc => {
         const application = doc.data() || {};
         const summary = summarizeRiderApplicationDocuments(application);
+        const presentation=getRiderApplicationLifecyclePresentation(application);
+        const progress=presentation.supplementProgress;
         const riskChecks = buildRiderApplicationRiskChecks(
           application,
           summary
@@ -24477,9 +24534,11 @@ app.get(
           vehicle: application.vehicle || '',
           plateNumber: application.plateNumber || '',
           serviceArea: application.serviceArea || application.area || '',
-          status: application.status || 'pending',
-          reviewStatus:
-            application.reviewStatus || application.status || 'pending',
+          status: presentation.needsSupplement ? 'needs_supplement' : application.credentialMaintenanceActive===true ? 'under_review' : application.status || 'pending',
+          credentialMaintenanceActive:application.credentialMaintenanceActive===true,
+          supplementProgress:progress,
+          profilePhoto:getRiderProfilePhotoReview(application),
+          reviewStatus: presentation.needsSupplement ? 'needs_supplement' : application.credentialMaintenanceActive===true ? 'under_review' : application.reviewStatus || application.status || 'pending',
           lifecycleStatus:
             application.lifecycleStatus || RIDER_V4_LIFECYCLE.UNDER_REVIEW,
           documentReviewStatus:
@@ -24521,7 +24580,7 @@ app.get(
         ).length,
         needsSupplement: applications.filter(item =>
           String(item.status || '').toLowerCase() === 'needs_supplement' ||
-          Number(item.documentSummary?.supplementCount || 0) > 0
+          Number(item.supplementProgress?.needsUploadCount || 0) > 0
         ).length,
         approved: applications.filter(item =>
           ['training', 'approved', 'active'].includes(
@@ -24568,7 +24627,7 @@ app.get(
           }
           if (statusFilter === 'needs_supplement') {
             return status === 'needs_supplement' ||
-              item.documentSummary.supplementCount > 0;
+              item.supplementProgress.needsUploadCount > 0;
           }
           if (statusFilter === 'approved') {
             return ['training', 'approved', 'active'].includes(status) ||
@@ -24681,39 +24740,17 @@ app.post(
             message:'大頭照補件請使用「批次要求補件」，確保正式小U資格與通知同步。',
           });
         }
-        if (application.profilePhoto?.reviewStatus==='needs_supplement') return res.status(409).json({success:false,message:'請等待小U重新上傳大頭照。'});
-        await applicationDoc.ref.update({
-          'profilePhoto.reviewStatus':photoStatus,
-          'profilePhoto.reviewReason':photoStatus === 'needs_supplement' ? reason : '',
-          'profilePhoto.reviewedBy':operator,
-          'profilePhoto.reviewedAtMs':nowMs,
-          reviewedAtMs:nowMs,
-          updatedAtMs:nowMs,
-          updatedAt:admin.firestore.FieldValue.serverTimestamp(),
-        }, {lastUpdateTime:applicationDoc.updateTime});
-        let freshDoc = await applicationDoc.ref.get();
-        const freshPhotoApplication = freshDoc.data() || {};
-        if (photoStatus === 'approved' &&
-            String(freshPhotoApplication.status || '').toLowerCase() === 'needs_supplement') {
-          const remaining = summarizeRiderApplicationDocuments(freshPhotoApplication);
-          if (!remaining.hasSupplementRequest) {
-            await applicationDoc.ref.set({
-              status:'under_review', reviewStatus:'under_review',
-              documentReviewStatus:remaining.allApproved ? 'approved' : 'pending',
-              supplementReason:'',
-              updatedAt:admin.firestore.FieldValue.serverTimestamp(), updatedAtMs:Date.now(),
-            }, {merge:true});
-            freshDoc = await applicationDoc.ref.get();
-          }
-        }
+        if (getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,application.profilePhoto).needsUpload) return res.status(409).json({success:false,message:'請等待小U重新上傳大頭照。'});
+        const nextPhoto={...application.profilePhoto,reviewStatus:photoStatus,reviewReason:'',reviewedBy:operator,reviewedAtMs:nowMs};
+        const projected={...application,profilePhoto:nextPhoto};
+        const update=buildRiderIndividualReviewUpdate(application,projected,nowMs,operator);
+        await applicationDoc.ref.update({...update,profilePhoto:nextPhoto,...(application.photoAuthenticity?.declaredGenuine===true?{'photoAuthenticity.reviewStatus':photoStatus}:{})},{lastUpdateTime:applicationDoc.updateTime});
+        const freshDoc=await applicationDoc.ref.get();
         await writeRiderApplicationReviewEvent({
           application:freshDoc.data() || {}, type:'mark_profile_photo', operator,
           reason:photoStatus === 'needs_supplement' ? reason : `大頭照審核：${photoStatus}`,
           metadata:{photoStatus},
         });
-        if (photoStatus === 'needs_supplement') {
-          await notifyRiderApplicationReviewUpdate(freshDoc.data() || {}, 'needs_supplement', `小U大頭照：${reason}`, {documentKeys:['profilePhoto']});
-        }
         return res.json({success:true,message:'大頭照審核狀態已更新。',application:await serializeRiderApplicationForAdmin(freshDoc)});
       }
 
@@ -24738,97 +24775,26 @@ app.post(
           req.body?.documentStatus || ''
         );
 
-        if (!documentKey || !RIDER_REQUIRED_DOCUMENTS[documentKey]) {
+        if (!documentKey || !RIDER_REQUIRED_DOCUMENTS[documentKey] || !getRequiredRiderDocumentKeys(application.vehicle,application.requiredDocumentKeys).includes(documentKey)) {
           return res.status(400).json({
             success: false,
             message: '證件類型不正確。',
           });
         }
-        if (
-          documentStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT &&
-          !reason
-        ) {
+        if (documentStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT) {
           return res.status(400).json({
             success: false,
-            message: '要求補件時必須填寫補件原因。',
+            message: '請使用批次要求補件，以同步資格及補件週期。',
           });
         }
 
-        if (!application.documents?.[documentKey]?.storagePath || application.documents[documentKey].reviewStatus==='needs_supplement') return res.status(409).json({success:false,message:'請等待小U重新上傳指定證件。'});
-        await applicationDoc.ref.update({
-          [`documents.${documentKey}.reviewStatus`]: documentStatus,
-          [`documents.${documentKey}.reviewReason`]:
-            documentStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT
-              ? reason
-              : '',
-          [`documents.${documentKey}.reviewedBy`]: operator,
-          [`documents.${documentKey}.reviewedAtMs`]: nowMs,
-          reviewedAt: admin.firestore.FieldValue.serverTimestamp(),
-          reviewedAtMs: nowMs,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAtMs: nowMs,
-        }, {lastUpdateTime:applicationDoc.updateTime});
-
-        let freshDoc = await applicationDoc.ref.get();
-        let freshApplication = freshDoc.data() || {};
-        const summary = summarizeRiderApplicationDocuments(freshApplication);
-        const photoStillNeedsSupplement =
-          freshApplication.profilePhotoRequired === true &&
-          String(freshApplication.profilePhoto?.reviewStatus || '').toLowerCase() === 'needs_supplement';
-        const outstandingSupplement = summary.hasSupplementRequest || photoStillNeedsSupplement;
-        const officialMaintenance = freshApplication.credentialMaintenanceActive === true;
-        const overallUpdate = {
-          documentReviewStatus: summary.allApproved
-            ? 'approved'
-            : summary.hasSupplementRequest
-              ? 'needs_supplement'
-              : 'pending',
-          status: outstandingSupplement
-            ? 'needs_supplement'
-            : 'under_review',
-          reviewStatus: outstandingSupplement
-            ? 'needs_supplement'
-            : 'under_review',
-          lifecycleStatus: officialMaintenance
-            ? RIDER_V4_LIFECYCLE.RESTRICTED
-            : RIDER_V4_LIFECYCLE.UNDER_REVIEW,
-          approved: officialMaintenance,
-          canAcceptOrders: false,
-          reviewStartedAt:
-            application.reviewStartedAtMs
-              ? application.reviewStartedAt || null
-              : admin.firestore.FieldValue.serverTimestamp(),
-          reviewStartedAtMs:
-            Number(application.reviewStartedAtMs || nowMs),
-          reviewStartedBy:
-            application.reviewStartedBy || operator,
-          updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          updatedAtMs: Date.now(),
-        };
-
-        if (outstandingSupplement) {
-          const reasons = summary.documents
-            .filter(
-              item =>
-                item.reviewStatus ===
-                RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT
-            )
-            .map(item => `${item.label}：${item.reviewReason || '請重新上傳'}`);
-          if (photoStillNeedsSupplement) {
-            reasons.push(`小U大頭照：${cleanText(freshApplication.profilePhoto?.reviewReason || '請重新上傳',500)}`);
-          }
-          overallUpdate.supplementReason = reasons.join('\n');
-          overallUpdate.supplementRequestedAt =
-            admin.firestore.FieldValue.serverTimestamp();
-          overallUpdate.supplementRequestedAtMs = Date.now();
-        } else {
-          overallUpdate.supplementReason = '';
-        }
-
-        await applicationDoc.ref.update(overallUpdate, {lastUpdateTime:freshDoc.updateTime});
-        freshDoc = await applicationDoc.ref.get();
-        freshApplication = freshDoc.data() || {};
-
+        if (!application.documents?.[documentKey]?.storagePath || getRiderSupplementItemState(application,documentKey,application.documents[documentKey]).needsUpload) return res.status(409).json({success:false,message:'請等待小U重新上傳指定證件。'});
+        const nextDocument={...application.documents[documentKey],reviewStatus:documentStatus,reviewReason:'',reviewedBy:operator,reviewedAtMs:nowMs};
+        const projected={...application,documents:{...application.documents,[documentKey]:nextDocument}};
+        const update=buildRiderIndividualReviewUpdate(application,projected,nowMs,operator);
+        await applicationDoc.ref.update({...update,[`documents.${documentKey}`]:nextDocument},{lastUpdateTime:applicationDoc.updateTime});
+        const freshDoc=await applicationDoc.ref.get();
+        const freshApplication=freshDoc.data()||{};
         await writeRiderApplicationReviewEvent({
           application: freshApplication,
           type: 'mark_document',
@@ -24838,21 +24804,7 @@ app.post(
           reason,
         });
 
-        if (
-          documentStatus === RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT
-        ) {
-          await notifyRiderApplicationReviewUpdate(
-            freshApplication,
-            'needs_supplement',
-            freshApplication.supplementReason || reason
-          );
-        } else if (!application.reviewStartedAtMs) {
-          await notifyRiderApplicationReviewUpdate(
-            freshApplication,
-            'under_review'
-          );
-        }
-
+        if (!application.reviewStartedAtMs) await notifyRiderApplicationReviewUpdate(freshApplication,'under_review');
         return res.json({
           success: true,
           message:
@@ -24929,7 +24881,7 @@ app.post(
           application.credentialMaintenanceActive === true;
         const maintenanceActive =
           wasMaintenanceActive || Boolean(officialRiderDoc);
-        const blockedLifecycle = [
+        const blockedLifecycle = Boolean(officialRider && isBlockedRiderData(officialRider)) || [
           RIDER_V4_LIFECYCLE.SUSPENDED,
           RIDER_V4_LIFECYCLE.BANNED,
           RIDER_V4_LIFECYCLE.REJECTED,
@@ -25003,6 +24955,8 @@ app.post(
           if (isProfilePhoto) {
             update.profilePhotoRequired = true;
             update['profilePhoto.reviewStatus'] = 'needs_supplement';
+            update['profilePhoto.supplementRequestedAtMs'] = nowMs;
+            update['profilePhoto.supplementRequestReason'] = documentReason;
             update['profilePhoto.reviewReason'] = documentReason;
             update['profilePhoto.reviewedBy'] = operator;
             update['profilePhoto.reviewedAtMs'] = nowMs;
@@ -25013,6 +24967,8 @@ app.post(
           } else {
             update[`documents.${documentKey}.reviewStatus`] =
               RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT;
+            update[`documents.${documentKey}.supplementRequestedAtMs`] = nowMs;
+            update[`documents.${documentKey}.supplementRequestReason`] = documentReason;
             update[`documents.${documentKey}.reviewReason`] = documentReason;
             update[`documents.${documentKey}.reviewedBy`] = operator;
             update[`documents.${documentKey}.reviewedAtMs`] = nowMs;
@@ -25072,7 +25028,7 @@ app.post(
             riderUpdate.lifecycleStatus = RIDER_V4_LIFECYCLE.RESTRICTED;
           }
 
-          supplementBatch.set(officialRiderDoc.ref, riderUpdate, { merge: true });
+          supplementBatch.update(officialRiderDoc.ref, riderUpdate, {lastUpdateTime:officialRiderDoc.updateTime});
           supplementBatch.set(
             db.collection(RIDER_V2_COLLECTIONS.presence).doc(officialRiderDoc.id),
             {
@@ -25155,7 +25111,7 @@ app.post(
           return res.status(409).json({ success:false, message:'缺少小U大頭照，不能正式通過。' });
         }
 
-        if (application.profilePhotoRequired === true && String(application.profilePhoto?.reviewStatus || '').toLowerCase() !== 'approved') {
+        if (getRiderProfilePhotoReview(application) && getRiderProfilePhotoReview(application).reviewStatus !== 'approved') {
           return res.status(409).json({success:false,message:'小U大頭照尚未個別審核通過，禁止正式核准。'});
         }
 
@@ -25208,7 +25164,7 @@ app.post(
             getRiderV4LifecycleStatus(officialRider);
 
           if (
-            [
+            isBlockedRiderData(officialRider) || [
               RIDER_V4_LIFECYCLE.SUSPENDED,
               RIDER_V4_LIFECYCLE.BANNED,
               RIDER_V4_LIFECYCLE.REJECTED,
@@ -25252,19 +25208,8 @@ app.post(
             canRestoreActive;
 
           const photoRequestedDuringMaintenance =
-            application.credentialMaintenanceProfilePhotoRequested === true;
+            application.credentialMaintenanceProfilePhotoRequested === true || Number(application.profilePhoto?.supplementRequestedAtMs || 0)>Number(application.credentialMaintenanceCompletedAtMs || 0);
           const maintenancePhoto = application.profilePhoto || {};
-          if (photoRequestedDuringMaintenance &&
-              (!String(maintenancePhoto.storagePath || '').trim() ||
-               String(maintenancePhoto.reviewStatus || '').toLowerCase() !== 'approved' ||
-               Number(maintenancePhoto.resubmittedAtMs || 0) <
-                 Number(application.credentialMaintenanceProfilePhotoRequestedAtMs || 0))) {
-            return res.status(409).json({
-              success:false,
-              message:'本次要求補交的大頭照尚未完成重新上傳及獨立審核，不能恢復資格。',
-            });
-          }
-
           const officialUpdate = {
             status: restoredStatus,
             lifecycleStatus: restoredLifecycle,
@@ -25644,8 +25589,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       )
       .map(item => item.documentKey);
 
-    const photoNeedsSupplement = application.profilePhotoRequired === true &&
-      String(application.profilePhoto?.reviewStatus || '').toLowerCase() === 'needs_supplement';
+    const photoNeedsSupplement = getRiderProfilePhotoReview(application)?.needsUpload === true;
     if (!allowedKeys.length && !photoNeedsSupplement) {
       return res.status(409).json({
         success: false,
@@ -25689,6 +25633,11 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       return res.status(400).json({success:false, code:'PROFILE_PHOTO_SUPPLEMENT_INVALID', message:profilePhotoResult.message});
     }
 
+    const freshUpload = (key,newItem,oldItem={}) => {
+      const state=getRiderSupplementItemState(application,key,oldItem);
+      return Boolean(newItem.storagePath) && newItem.storagePath!==oldItem.storagePath && newItem.storagePath!==oldItem.previousStoragePath && Number(newItem.storageCreatedAtMs || 0)>0 && Number(newItem.storageCreatedAtMs)>=state.requestedAtMs;
+    };
+    if (Object.entries(validation.documents).some(([key,item])=>!freshUpload(key,item,application.documents?.[key])) || (profilePhotoResult?.ok&&!freshUpload(RIDER_PROFILE_PHOTO_KEY,profilePhotoResult.profilePhoto,application.profilePhoto))) return res.status(409).json({success:false,code:'SUPPLEMENT_FRESH_UPLOAD_REQUIRED',message:'請重新拍攝或選擇檔案並上傳，本次補件不得沿用舊檔案。'});
     const includesInsurance = Object.prototype.hasOwnProperty.call(
       validation.documents,
       'compulsoryInsurance'
@@ -25722,7 +25671,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       supplementSubmittedAt:
         admin.firestore.FieldValue.serverTimestamp(),
       supplementSubmittedAtMs: nowMs,
-      lastSupplementDocumentKeys: Object.keys(validation.documents),
+      lastSupplementDocumentKeys: [...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? [RIDER_PROFILE_PHOTO_KEY] : [])],
     };
 
     if (includesInsurance) {
@@ -25742,6 +25691,9 @@ app.post('/api/rider/application-supplement', async (req, res) => {
         previousStoragePath: String(previous.storagePath || '').trim(),
         previousReviewReason: cleanText(previous.reviewReason || '', 500),
         supplementVersion: Number(previous.supplementVersion || 0) + 1,
+        resubmittedAtMs:nowMs,
+        supplementRequestedAtMs: getRiderSupplementItemState(application,documentKey,previous).requestedAtMs || nowMs,
+        supplementRequestReason: previous.supplementRequestReason || previous.reviewReason || "",
       };
     }
     if (profilePhotoResult?.ok) {
@@ -25755,6 +25707,8 @@ app.post('/api/rider/application-supplement', async (req, res) => {
         previousStoragePath:String(oldPhoto.storagePath || '').trim(),
         previousReviewReason:cleanText(oldPhoto.reviewReason || '', 500),
         supplementVersion:Number(oldPhoto.supplementVersion || 0) + 1,
+        supplementRequestedAtMs:getRiderSupplementItemState(application,RIDER_PROFILE_PHOTO_KEY,oldPhoto).requestedAtMs || nowMs,
+        supplementRequestReason:oldPhoto.supplementRequestReason || oldPhoto.reviewReason || "",
         resubmittedAtMs:nowMs,
         source:'application_profile_photo_supplement',
       };
@@ -25768,30 +25722,33 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       };
     }
 
+    const committedNotificationId=crypto.randomUUID();
+    const submittedContent=buildRiderApplicationNotificationContent('supplement_submitted');
     const result = await db.runTransaction(async tx => {
       const [latest, official, prior] = await Promise.all([tx.get(applicationDoc.ref),tx.get(officialRef),tx.get(receiptRef)]);
       if (prior.exists) return prior.data().fingerprint === fingerprint ? 'replayed' : 'conflict';
       const current = latest.data() || {};
       if (!latest.exists || String(current.status || '').toLowerCase() === 'rejected' || current.credentialMaintenanceActive !== application.credentialMaintenanceActive || official.exists !== officialSnapshot.exists) return 'conflict';
       const eligible = new Set(summarizeRiderApplicationDocuments(current).documents.filter(item=>item.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(item=>item.documentKey));
-      const same = (a={},b={}) => ['storagePath','reviewStatus','supplementVersion','reviewedAtMs','reviewReason'].every(k=>String(a[k]??'')===String(b[k]??''));
+      const same = (a,b) => {a=a||{};b=b||{};return ['storagePath','reviewStatus','supplementVersion','reviewedAtMs','reviewReason','supplementRequestedAtMs','supplementRequestReason'].every(k=>String(a[k]??'')===String(b[k]??''));};
       if (Object.keys(validation.documents).some(k=>!eligible.has(k)||!same(current.documents?.[k],application.documents?.[k]))) return 'conflict';
-      if (profilePhotoResult?.ok && (current.profilePhotoRequired!==true || current.profilePhoto?.reviewStatus!=='needs_supplement' || !same(current.profilePhoto,application.profilePhoto))) return 'conflict';
+      if (profilePhotoResult?.ok && (getRiderProfilePhotoReview(current)?.needsUpload!==true || !same(current.profilePhoto,application.profilePhoto) || getRiderProfilePhotoReview(current).supplementRequestedAtMs!==getRiderProfilePhotoReview(application).supplementRequestedAtMs)) return 'conflict';
       if (maintenanceActive && !official.exists) return 'conflict';
       const projected = {...current,documents:{...current.documents}};
       for (const k of Object.keys(validation.documents)) projected.documents[k]=update[`documents.${k}`];
       if (update.profilePhoto) projected.profilePhoto=update.profilePhoto;
       const summary=summarizeRiderApplicationDocuments(projected);
-      const photoOutstanding=projected.profilePhotoRequired===true && projected.profilePhoto?.reviewStatus==='needs_supplement';
+      const photoOutstanding=getRiderProfilePhotoReview(projected)?.needsUpload===true;
       const outstanding=summary.hasSupplementRequest||photoOutstanding;
-      tx.update(applicationDoc.ref,{...update,status:outstanding?'needs_supplement':'under_review',reviewStatus:outstanding?'needs_supplement':'under_review',documentReviewStatus:summary.hasSupplementRequest?'needs_supplement':summary.allApproved?'approved':'pending',lifecycleStatus:maintenanceActive?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,approved:maintenanceActive,canAcceptOrders:false,supplementReason:[...summary.documents.filter(i=>i.reviewStatus===RIDER_DOCUMENT_REVIEW_STATUS.NEEDS_SUPPLEMENT).map(i=>`${i.label}：${i.reviewReason}`),...(photoOutstanding?[`小U大頭照：${cleanText(projected.profilePhoto?.reviewReason||'',500)}`]:[])].join('\n')});
+      tx.update(applicationDoc.ref,{...update,lastApplicationNotificationId:committedNotificationId,lastApplicationNotificationType:'supplement_submitted',lastApplicationNotificationTitle:submittedContent.title,lastApplicationNotificationBody:submittedContent.body,lastApplicationNotificationAt:admin.firestore.FieldValue.serverTimestamp(),lastApplicationNotificationAtMs:nowMs,notificationUnreadCount:admin.firestore.FieldValue.increment(1),status:outstanding?'needs_supplement':'under_review',reviewStatus:outstanding?'needs_supplement':'under_review',documentReviewStatus:summary.hasSupplementRequest?'needs_supplement':summary.allApproved?'approved':'pending',lifecycleStatus:maintenanceActive?RIDER_V4_LIFECYCLE.RESTRICTED:RIDER_V4_LIFECYCLE.UNDER_REVIEW,approved:maintenanceActive,canAcceptOrders:false,supplementReason:getRiderSupplementProgress(projected,summary).reasons});
       if (maintenanceActive) {
         const r=official.data()||{};
         const lifecycle=getRiderV4LifecycleStatus(r);
-        const protectedStatus=[RIDER_V4_LIFECYCLE.SUSPENDED,RIDER_V4_LIFECYCLE.BANNED,RIDER_V4_LIFECYCLE.REJECTED].includes(lifecycle);
+        const protectedStatus=isBlockedRiderData(r)||[RIDER_V4_LIFECYCLE.SUSPENDED,RIDER_V4_LIFECYCLE.BANNED,RIDER_V4_LIFECYCLE.REJECTED].includes(lifecycle);
         tx.set(officialRef,{...(protectedStatus?{}:{status:'restricted',lifecycleStatus:RIDER_V4_LIFECYCLE.RESTRICTED}),canAcceptOrders:false,acceptingOrders:false,credentialReviewRequired:true,credentialReviewSubmittedAtMs:nowMs,...(includesInsurance?{pendingCompulsoryInsuranceExpiryDate:compulsoryInsuranceExpiryDate}:{}),updatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAtMs:nowMs},{merge:true});
       }
-      tx.create(receiptRef,{fingerprint,submittedAtMs:nowMs});
+      tx.create(db.collection('riderApplicationNotifications').doc(committedNotificationId),{notificationId:committedNotificationId,riderId:String(current.riderId||current.phone||phone),applicationId:String(current.applicationId||current.riderId||phone),riderName:current.name||'',type:'supplement_submitted',title:submittedContent.title,body:submittedContent.body,reason:'',metadata:{documentKeys:update.lastSupplementDocumentKeys,credentialMaintenance:maintenanceActive},channels:{inApp:true,webPush:false,line:false},createdAt:admin.firestore.FieldValue.serverTimestamp(),createdAtMs:nowMs});
+      tx.create(receiptRef,{fingerprint,submittedAtMs:nowMs,notificationId:committedNotificationId});
       return 'committed';
     });
     if(result==='conflict') return res.status(409).json({success:false,code:'SUPPLEMENT_REVIEW_CHANGED',message:'補件審核狀態已變更，請重新整理。'});
@@ -25816,6 +25773,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
       'supplement_submitted',
       '',
       {
+        committedNotificationId,
         documentKeys: [...Object.keys(validation.documents), ...(profilePhotoResult?.ok ? ['profilePhoto'] : [])],
         compulsoryInsuranceExpiryDate: includesInsurance
           ? compulsoryInsuranceExpiryDate
@@ -25877,6 +25835,7 @@ app.post('/api/rider/application-supplement', async (req, res) => {
 // ============================================================
 app.get('/api/rider/application-status', async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store');
     const cleanPhone = normalizePhone(req.query?.phone || '');
 
     if (!/^09\d{8}$/.test(cleanPhone)) {
@@ -25939,14 +25898,7 @@ app.get('/api/rider/application-status', async (req, res) => {
           ''
         ).trim(),
         credentialMaintenanceActive: maintenanceActive,
-        profilePhotoReview: application.profilePhotoRequired === true ? {
-          required: true,
-          reviewStatus: String(application.profilePhoto?.reviewStatus || 'pending').trim().toLowerCase(),
-          reviewReason: cleanText(application.profilePhoto?.reviewReason || '', 500),
-          originalName: cleanText(application.profilePhoto?.originalName || '', 180),
-          uploadedAtMs: Number(application.profilePhoto?.uploadedAtMs || 0),
-          resubmittedAtMs: Number(application.profilePhoto?.resubmittedAtMs || 0),
-        } : null,
+        profilePhotoReview: getRiderProfilePhotoReview(application),
         documents: serializeRiderApplicationDocumentsForClient(application),
         documentSummary: {
           totalCount: presentation.documentSummary.totalCount,
@@ -25967,6 +25919,7 @@ app.get('/api/rider/application-status', async (req, res) => {
           presentation.documentSummary.verificationGroups,
         notifications,
         timeline: presentation.timeline,
+        supplementProgress: presentation.supplementProgress,
         submittedAtMs: Number(
           application.submittedAtMs || application.createdAtMs || 0
         ),
@@ -25982,7 +25935,7 @@ app.get('/api/rider/application-status', async (req, res) => {
         ),
         canSupplement,
         rejectionReason: application.rejectionReason || '',
-        supplementReason: application.supplementReason || '',
+        supplementReason: presentation.supplementProgress.reasons,
         nextAction: canSupplement
           ? 'SUPPLEMENT'
           : maintenanceWaiting
@@ -26051,14 +26004,7 @@ app.get('/api/rider/application-status', async (req, res) => {
         ).trim(),
         credentialMaintenanceActive:
           application.credentialMaintenanceActive === true,
-        profilePhotoReview: application.profilePhotoRequired === true ? {
-          required: true,
-          reviewStatus: String(application.profilePhoto?.reviewStatus || 'pending').trim().toLowerCase(),
-          reviewReason: cleanText(application.profilePhoto?.reviewReason || '', 500),
-          originalName: cleanText(application.profilePhoto?.originalName || '', 180),
-          uploadedAtMs: Number(application.profilePhoto?.uploadedAtMs || 0),
-          resubmittedAtMs: Number(application.profilePhoto?.resubmittedAtMs || 0),
-        } : null,
+        profilePhotoReview: getRiderProfilePhotoReview(application),
         documents: serializeRiderApplicationDocumentsForClient(application),
         documentSummary: {
           totalCount: presentation.documentSummary.totalCount,
@@ -26079,6 +26025,7 @@ app.get('/api/rider/application-status', async (req, res) => {
           presentation.documentSummary.verificationGroups,
         notifications,
         timeline: presentation.timeline,
+        supplementProgress: presentation.supplementProgress,
         submittedAtMs: Number(
           application.submittedAtMs || application.createdAtMs || 0
         ),
@@ -26089,7 +26036,7 @@ app.get('/api/rider/application-status', async (req, res) => {
         supplementSubmittedAtMs: Number(
           application.supplementSubmittedAtMs || 0
         ),
-        supplementReason: application.supplementReason || '',
+        supplementReason: presentation.supplementProgress.reasons,
         rejectionReason: application.rejectionReason || '',
         canSupplement: presentation.needsSupplement,
         nextAction: presentation.needsSupplement
