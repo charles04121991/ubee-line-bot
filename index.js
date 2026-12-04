@@ -1,4 +1,4 @@
-// UBee Driver V5.25.1 HF3 — Production Connectivity & Startup Stability (RC3 baseline)
+// UBee Driver V5.25.1 HF4 — Simplified Secure Rider Login (RC3 baseline)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
 const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
@@ -1470,7 +1470,7 @@ async function riderAuthMiddleware(req,res,next){
     const result=await verifyRiderFirebaseIdToken(req);
     if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
     const claims=result.decodedToken||{};const docId=String(claims.riderDocId||'').trim();
-    if(claims.role!=='rider'||claims.riderAuthEpoch!==RIDER_AUTH_EPOCH||!docId||result.uid!==buildRiderFirebaseUid(docId))return res.status(401).json({success:false,code:'RIDER_REENROLL_REQUIRED',message:'請使用辦公室核發的一次性裝置開通碼重新登入。'});
+    if(claims.role!=='rider'||claims.riderAuthEpoch!==RIDER_AUTH_EPOCH||!docId||result.uid!==buildRiderFirebaseUid(docId))return res.status(401).json({success:false,code:'RIDER_REENROLL_REQUIRED',message:'請使用辦公室提供的私人啟用連結重新登入。'});
     const doc=await db.collection(RIDER_V2_COLLECTIONS.riders).doc(docId).get();
     if(!doc.exists||!isApprovedRiderData(doc.data())||isBlockedRiderData(doc.data()))return res.status(403).json({success:false,code:'RIDER_ACCOUNT_BLOCKED',message:'小U資格目前無法使用。'});
     const trusted=buildRiderApiIdentity(doc,doc.data(),{});
@@ -7451,12 +7451,12 @@ app.post('/api/rider/login',async(req,res)=>{
   res.setHeader('Cache-Control','no-store, private');
   try{
     const phone=normalizePhone(req.body?.phone||'');const code=String(req.body?.enrollmentCode||'').trim().toLowerCase();
-    if(!await consumeRiderEnrollmentCode(phone,code))return res.status(401).json({success:false,code:'RIDER_ENROLLMENT_INVALID',message:'裝置開通碼無效、已使用或已過期，請向辦公室取得新開通碼。'});
+    if(!await consumeRiderEnrollmentCode(phone,code))return res.status(401).json({success:false,code:'RIDER_ENROLLMENT_INVALID',message:'手機號碼或啟用連結不正確，或連結已使用／過期，請確認後再試。'});
     const result=await findRiderByPhoneForLogin(phone);
     if(!result.ok)return res.status(result.statusCode).json({success:false,code:result.code,message:result.message});
     const token=await createRiderFirebaseCustomToken(result.riderDoc);
     return res.json({success:true,message:'登入成功。',rider:result.rider,riderId:result.rider.id,phone:result.rider.phone,...token});
-  }catch(err){console.error('Rider enrollment login failed',err?.code||err?.message);return res.status(503).json({success:false,message:'登入未完成，請聯繫辦公室重新核發開通碼。'});}
+  }catch(err){console.error('Rider enrollment login failed',err?.code||err?.message);return res.status(503).json({success:false,message:'登入未完成，請聯繫辦公室重新取得啟用連結。'});}
 });
 
 // =====================================================
