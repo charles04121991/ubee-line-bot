@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-minimal-checkout-test';
+const UBEE_CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-hf1-dynamic-radar-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
