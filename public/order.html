@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
-<!-- V1.7.2 RC4 test candidate: Native Minimal Checkout & Seamless Transition. -->
+<!-- V1.7.2 RC4-HF1 test candidate: Native Dynamic Radar Enhancement (C111–C116). -->
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
 <!-- UBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261208-customer-v1-7-2-rc4-minimal-checkout-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261208-customer-v1-7-2-rc4-hf1-dynamic-radar-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png" rel="icon" sizes="512x512" type="image/png"/>
@@ -15,7 +15,7 @@
 <meta content="UBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="UBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>UBee 跑腿｜V1.7.2 RC4 Native Minimal Checkout (TEST)</title>
+<title>UBee 跑腿｜V1.7.2 RC4-HF1 Native Dynamic Radar (TEST)</title>
 <!-- UBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- UBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -5750,15 +5750,24 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
 #ubeeOrderTransitionRC4 p{margin:0;font-size:14px;line-height:1.65;color:#666;max-width:320px}
 #ubeeOrderWaitingRC4{display:grid;place-items:center;margin:0 auto 2px;width:88px;height:88px}
 #ubeeOrderWaitingRC4 svg{width:88px;height:88px;display:block}
-.rc4-radar-sweep{transform-origin:60px 60px;animation:rc4Spin 3s linear infinite}
-#step5LiveStatusPanel[data-wait-offline="true"] .rc4-radar-sweep{animation-play-state:paused}
+/* RC4-HF1 C111–C115: decorative blips, synchronized with clockwise sweep. */
+#ubeeOrderWaitingRC4 .rc4-radar-sweep{transform-box:view-box;transform-origin:60px 60px;animation:rc4Spin 3.5s linear infinite}
+#ubeeOrderWaitingRC4 .rc4-radar-dot{fill:#eab308;opacity:.55;animation:ubeeRC4HF1RadarGlow 3.5s linear infinite}
+#ubeeOrderWaitingRC4 .rc4-radar-dot-1{animation-delay:-0.391s}
+#ubeeOrderWaitingRC4 .rc4-radar-dot-2{animation-delay:-3.097s}
+#ubeeOrderWaitingRC4 .rc4-radar-dot-3{animation-delay:-2.327s}
+#ubeeOrderWaitingRC4 .rc4-radar-dot-4{animation-delay:-1.532s}
+@keyframes ubeeRC4HF1RadarGlow{0%{opacity:1}15%{opacity:.85}65%,100%{opacity:.12}}
+#ubeeRC4HF1RadarLegend{display:none;margin:0;color:#6f7378;font-size:12px;line-height:1.5;text-align:center}
+#step5LiveStatusPanel[data-wait-mode="immediate"] #ubeeRC4HF1RadarLegend{display:block}
+#step5LiveStatusPanel[data-wait-offline="true"] #ubeeOrderWaitingRC4 .rc4-radar-sweep,#step5LiveStatusPanel[data-wait-offline="true"] #ubeeOrderWaitingRC4 .rc4-radar-dot{animation-play-state:paused}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode="immediate"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="scheduled"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="cash"] .ubee-native-active-eta{display:none}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status{text-align:center}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status strong{font-size:21px;line-height:1.4}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""])+#ubeeCustomerProgressCard{display:none}
 #ubeeRC4OfflineHint{display:none;color:#825b00;font-size:13px;line-height:1.5;text-align:center;margin:0}
 #step5LiveStatusPanel[data-wait-offline="true"] #ubeeRC4OfflineHint{display:block}
-@media(prefers-reduced-motion:reduce){.rc4-spinner,.rc4-radar-sweep{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.rc4-spinner,#ubeeOrderWaitingRC4 .rc4-radar-sweep,#ubeeOrderWaitingRC4 .rc4-radar-dot{animation:none!important}}
 </style>
 </head>
 <body class="ubee-app-starting" style="background:#ffffff;">
@@ -6685,7 +6694,7 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('UBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261208-customer-v1-7-2-rc4-minimal-checkout-test';
+const UBEE_CUSTOMER_RELEASE='20261208-customer-v1-7-2-rc4-hf1-dynamic-radar-test';
 function customerScopedKey(base){return base+':'+(userId||'guest');}
 function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
@@ -15859,7 +15868,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-scroll ubee-customer-active-scroll">
 <section class="ubee-native-active-summary" id="step5LiveStatusPanel" aria-live="polite">
 <div class="ubee-native-active-summary-top">
-<div id="ubeeOrderWaitingRC4" hidden aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 120 120"><g fill="none" stroke="#eab308"><circle cx="60" cy="60" r="18" opacity=".75"/><circle cx="60" cy="60" r="34" opacity=".45"/><circle cx="60" cy="60" r="51" opacity=".25"/></g><g class="rc4-radar-sweep"><path d="M60 60L60 9A51 51 0 0 1 111 60Z" fill="#facc15" opacity=".22"/><path d="M60 60H111" stroke="#eab308" stroke-width="2"/></g><circle cx="60" cy="60" r="7" fill="#facc15"/></svg></div>
+<div id="ubeeOrderWaitingRC4" hidden aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 120 120"><g fill="none" stroke="#eab308"><circle cx="60" cy="60" r="18" opacity=".75"/><circle cx="60" cy="60" r="34" opacity=".45"/><circle cx="60" cy="60" r="51" opacity=".25"/></g><g class="rc4-radar-sweep"><path d="M60 60L60 9A51 51 0 0 1 111 60Z" fill="#facc15" opacity=".22"/><path d="M60 60H111" stroke="#eab308" stroke-width="2"/></g><g aria-hidden="true"><circle class="rc4-radar-dot rc4-radar-dot-1" cx="86" cy="38" r="2.8"/><circle class="rc4-radar-dot rc4-radar-dot-2" cx="86" cy="83" r="3.0"/><circle class="rc4-radar-dot rc4-radar-dot-3" cx="41" cy="92" r="2.5"/><circle class="rc4-radar-dot rc4-radar-dot-4" cx="26" cy="46" r="2.8"/></g><circle cx="60" cy="60" r="7" fill="#facc15"/></svg></div>
 <div class="ubee-native-active-eta">
 <div class="ubee-native-active-primary-label" id="step5LiveStatusLabel">目前狀態</div>
 <div class="ubee-native-active-primary" id="step5LiveStatusPrimary">同步中</div>
@@ -15868,6 +15877,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <strong id="step5LiveStatusTitle">任務狀態更新中</strong>
 <span id="step5LiveStatusMeta">系統正在讀取最新任務資訊</span>
 </div>
+<p id="ubeeRC4HF1RadarLegend">光點為動畫示意，非實際小U位置或人數。</p>
 <p id="ubeeRC4OfflineHint">目前連線中斷，以上為最後已知狀態。</p>
 <div class="ubee-native-active-kicker"><span>訂單編號</span><strong id="orderNo">-</strong></div>
 </div>
