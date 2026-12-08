@@ -1,9 +1,9 @@
-/* UBee Customer V1.7.2 RC4-HF1 — Native Dynamic Radar | Customer SW HF1 (test candidate)
+/* UBee Customer V1.7.2 RC4-HF2 — Universal Task Submission | Customer SW HF1 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-hf1-dynamic-radar-test';
+const CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-hf2-universal-task-submission-test';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
 const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
 const ORDER_PATH = '/order.html';
