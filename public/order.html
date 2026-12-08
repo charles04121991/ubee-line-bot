@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
-<!-- V1.7.2 RC3 test candidate: Native Order Transition & Submission Experience. -->
+<!-- V1.7.2 RC4 test candidate: Native Minimal Checkout & Seamless Transition. -->
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
 <!-- UBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261208-customer-v1-7-2-rc3-native-order-transition-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261208-customer-v1-7-2-rc4-minimal-checkout-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png" rel="icon" sizes="512x512" type="image/png"/>
@@ -15,7 +15,7 @@
 <meta content="UBee 跑腿" name="apple-mobile-web-app-title"/>
 <meta content="UBee 跑腿" name="application-name"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>UBee 跑腿｜V1.7.2 RC3 Native Order Transition (TEST)</title>
+<title>UBee 跑腿｜V1.7.2 RC4 Native Minimal Checkout (TEST)</title>
 <!-- UBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- UBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -5741,29 +5741,24 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
 </style>
 
 
-<style id="ubee-native-order-transition-rc3-style">
-#ubeeOrderTransitionRC3[hidden],#ubeeOrderWaitingRC3[hidden]{display:none!important}
-#ubeeOrderTransitionRC3{position:fixed;inset:0;z-index:2147482000;background:#fff;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;outline:none}
-#ubeeOrderTransitionRC3 .rc3-brand{position:absolute;top:calc(24px + env(safe-area-inset-top));font-size:27px;font-weight:1000;letter-spacing:-1.2px}
-.rc3-brand span{color:#e5ad00}.rc3-transition-center{width:min(100%,360px);margin:auto;display:grid;justify-items:center;gap:12px;padding:48px 0}
-.rc3-transition-art{width:116px;height:116px;display:grid;place-items:center;position:relative;color:#111}
-.rc3-transition-art svg{width:100%;height:100%;display:block}.rc3-transition-spin{transform-origin:60px 60px;animation:rc3Spin 1.15s linear infinite}
-@keyframes rc3Spin{to{transform:rotate(360deg)}}
-#ubeeOrderTransitionRC3[data-phase="created"] .rc3-creating-art,#ubeeOrderTransitionRC3:not([data-phase="created"]) .rc3-created-art{display:none}
-#ubeeOrderTransitionRC3 h2{font-size:24px;margin:4px 0 0;line-height:1.35;font-weight:1000}
-#ubeeOrderTransitionRC3 p{margin:0;font-size:15px;line-height:1.65;color:#666;white-space:pre-line}
-#ubeeOrderTransitionRC3 .rc3-transition-foot{font-size:13px;color:#777;line-height:1.6;max-width:360px;margin-top:auto}
-#ubeeOrderWaitingRC3{display:grid;justify-items:center;text-align:center;gap:9px;padding:20px 16px;margin:12px 0;border:1px solid #eee;border-radius:20px;background:#fff;color:#111}
-#ubeeOrderWaitingRC3 .rc3-wait-art{width:112px;height:112px;display:grid;place-items:center}
-#ubeeOrderWaitingRC3 svg{width:112px;height:112px;display:block}
-#ubeeOrderWaitingRC3:not([data-mode="immediate"]) .rc3-radar,#ubeeOrderWaitingRC3:not([data-mode="scheduled"]) .rc3-calendar,#ubeeOrderWaitingRC3:not([data-mode="cash"]) .rc3-cash{display:none}
-#ubeeOrderWaitingRC3 h2{font-size:20px;line-height:1.4;margin:0;font-weight:1000}
-#ubeeOrderWaitingRC3 p{font-size:14px;color:#666;line-height:1.6;margin:0}
-.rc3-radar-sweep{transform-origin:60px 60px;animation:rc3Spin 3s linear infinite}
-#ubeeOrderWaitingRC3[data-offline="true"] .rc3-radar-sweep{animation-play-state:paused}
-#ubeeOrderWaitingRC3 .rc3-created-label{font-size:13px;font-weight:900;color:#775900;background:#fff7d1;border-radius:999px;padding:5px 10px}
-@media(prefers-reduced-motion:reduce){.rc3-transition-spin,.rc3-radar-sweep{animation:none!important}}
-@media(max-height:480px){#ubeeOrderTransitionRC3 .rc3-brand{position:static}.rc3-transition-center{padding:12px 0}.rc3-transition-art{width:76px;height:76px}}
+<style id="ubee-native-order-transition-rc4-style">
+#ubeeOrderTransitionRC4[hidden],#ubeeOrderWaitingRC4[hidden]{display:none!important}
+#ubeeOrderTransitionRC4{position:fixed;inset:0;z-index:2147482000;background:#fff;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;outline:none;gap:14px}
+.rc4-spinner{width:56px;height:56px;flex:none;border:4px solid #efefef;border-top-color:#eab308;border-radius:50%;animation:rc4Spin .95s linear infinite}
+@keyframes rc4Spin{to{transform:rotate(360deg)}}
+#ubeeOrderTransitionRC4 h2{font-size:22px;margin:0;line-height:1.4;font-weight:850}
+#ubeeOrderTransitionRC4 p{margin:0;font-size:14px;line-height:1.65;color:#666;max-width:320px}
+#ubeeOrderWaitingRC4{display:grid;place-items:center;margin:0 auto 2px;width:88px;height:88px}
+#ubeeOrderWaitingRC4 svg{width:88px;height:88px;display:block}
+.rc4-radar-sweep{transform-origin:60px 60px;animation:rc4Spin 3s linear infinite}
+#step5LiveStatusPanel[data-wait-offline="true"] .rc4-radar-sweep{animation-play-state:paused}
+#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="immediate"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="scheduled"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="cash"] .ubee-native-active-eta{display:none}
+#productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status{text-align:center}
+#productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status strong{font-size:21px;line-height:1.4}
+#productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""])+#ubeeCustomerProgressCard{display:none}
+#ubeeRC4OfflineHint{display:none;color:#825b00;font-size:13px;line-height:1.5;text-align:center;margin:0}
+#step5LiveStatusPanel[data-wait-offline="true"] #ubeeRC4OfflineHint{display:block}
+@media(prefers-reduced-motion:reduce){.rc4-spinner,.rc4-radar-sweep{animation:none!important}}
 </style>
 </head>
 <body class="ubee-app-starting" style="background:#ffffff;">
@@ -6690,7 +6685,7 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('UBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261208-customer-v1-7-2-rc3-native-order-transition-test';
+const UBEE_CUSTOMER_RELEASE='20261208-customer-v1-7-2-rc4-minimal-checkout-test';
 function customerScopedKey(base){return base+':'+(userId||'guest');}
 function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
@@ -7635,7 +7630,7 @@ function renderStep5LiveStatus(order,routeData = null){
     case 'pending_schedule':
       primaryText=isDriveTask?'代駕預約媒合中':'預約媒合中';
       labelText='目前狀態';
-      titleText=isDriveTask?'正在媒合可於指定時間執行代駕的小U':'正在媒合可於指定時間執行的小U';
+      titleText='等待預約承接';
       metaText=data.scheduleLabel ? `預約時間 ${data.scheduleLabel}` : '有人承接後系統會更新狀態';
       break;
 
@@ -7656,7 +7651,7 @@ function renderStep5LiveStatus(order,routeData = null){
     case 'pending_dispatch':
       primaryText=data.isScheduleEmergency===true?'候補媒合':'媒合中';
       labelText='目前狀態';
-      titleText=isDriveTask?'正在為你媒合代駕小U':(data.isScheduleEmergency===true?'正在緊急媒合候補小U':'正在為你尋找小U');
+      titleText=isDriveTask?'正在尋找代駕小U':(data.isScheduleEmergency===true?'正在緊急媒合候補小U':'正在尋找小U');
       metaText='小U接單後會顯示預計幾分鐘抵達';
       break;
 
@@ -10014,7 +10009,7 @@ function showOnlyStep(step){
     document.body.classList.add('flow-active');
     flow?.querySelectorAll('.flow-page').forEach(page=>page.classList.remove('active'));
     qs('step5')?.classList.add('active');
-    renderUBeeOrderWaitingRC3(currentOrderData);
+    renderUBeeOrderWaitingRC4(currentOrderData);
   }else{
     qs(`step${step}`)?.classList.add('active');
   }
@@ -11297,8 +11292,8 @@ function captureApprovedCustomerCheckoutPricing(){
   };
 }
 
-// RC3: a presentation-only transition, bound to the actual checkout call.
-const ubeeOrderTransitionRC3 = (()=>{
+// RC4: a presentation-only transition, bound to the actual checkout call.
+const ubeeOrderTransitionRC4 = (()=>{
   let active=false,knownOrderId='',priorInert=false,previousFocus=null;
   const el=id=>document.getElementById(id);
   function phase(name,orderId=''){
@@ -11307,15 +11302,19 @@ const ubeeOrderTransitionRC3 = (()=>{
       if(!String(orderId||'').trim())return;
       knownOrderId=String(orderId);
     }
-    const root=el('ubeeOrderTransitionRC3');if(!root)return;
-    const copy={checking:['正在確認任務','正在確認連線及下單資料'],pricing:['正在建立任務','正在重新確認正式費用'],creating:['正在建立任務','正在送出你的任務資訊'],recovering:['正在確認訂單結果','正在查詢原送單紀錄，請勿重複送出'],created:['任務建立成功','已收到你的跑腿需求，正在確認現金單及任務狀態']};
-    if(!Object.hasOwn(copy,name))return;
-    root.dataset.phase=name;el('ubeeOrderTransitionTitleRC3').textContent=copy[name][0];el('ubeeOrderTransitionTextRC3').textContent=copy[name][1];
+    const root=el('ubeeOrderTransitionRC4');if(!root)return;
+    // One normal waiting state; internal milestones never add a screen.
+    const title=el('ubeeOrderTransitionTitleRC4'),text=el('ubeeOrderTransitionTextRC4');
+    const recovering=name==='recovering'&&!knownOrderId;
+    const heading=recovering?'正在確認訂單結果':'正在建立任務…';
+    const description=recovering?'正在查詢原送單紀錄，請勿重複送出。':'請勿重複下單';
+    if(title&&title.textContent!==heading)title.textContent=heading;
+    if(text&&text.textContent!==description)text.textContent=description;
   }
   function begin(){
     if(active)return false;
     active=true;knownOrderId='';
-    const root=el('ubeeOrderTransitionRC3'),flow=el('productionOrderFlow');
+    const root=el('ubeeOrderTransitionRC4'),flow=el('productionOrderFlow');
     previousFocus=document.activeElement;priorInert=!!flow?.inert;
     if(flow)flow.inert=true;
     phase('checking');if(root){root.hidden=false;try{root.focus({preventScroll:true})}catch(_){}}
@@ -11324,15 +11323,15 @@ const ubeeOrderTransitionRC3 = (()=>{
   function end(restoreFocus=false){
     if(!active)return;
     active=false;knownOrderId='';
-    const root=el('ubeeOrderTransitionRC3'),flow=el('productionOrderFlow');
+    const root=el('ubeeOrderTransitionRC4'),flow=el('productionOrderFlow');
     if(root)root.hidden=true;if(flow)flow.inert=priorInert;
     if(restoreFocus&&previousFocus?.isConnected&&!previousFocus.disabled){try{previousFocus.focus({preventScroll:true})}catch(_){}}
     previousFocus=null;
   }
   return Object.freeze({begin,phase,end,busy:()=>active,known:()=>knownOrderId});
 })();
-function renderUBeeOrderWaitingRC3(order){
-  const card=document.getElementById('ubeeOrderWaitingRC3');if(!card)return;
+function renderUBeeOrderWaitingRC4(order){
+  const card=document.getElementById('ubeeOrderWaitingRC4');if(!card)return;
   const id=String(order?.id||order?.orderId||order?.orderNo||'').trim().toUpperCase();
   const selected=String(currentOrderId||'').trim().toUpperCase();
   // Never use an order from a stale polling response or an unbound cached record.
@@ -11342,18 +11341,13 @@ function renderUBeeOrderWaitingRC3(order){
   const status=source&&(source.status||source.riderStatus||source._trackingSummary?.status)?getCustomerCanonicalStatus(source,''):'';
   const incident=source?._customerIncident||source?._trackingSummary?.activeIncident||source?.postPickupCancellationRequested===true;
   const mode=incident?'':status==='pending_dispatch'?'immediate':status==='pending_schedule'?'scheduled':status==='pending_payment'?'cash':'';
-  if(!mode){card.hidden=true;card.dataset.mode='';return;}
-  const offline=!navigator.onLine;
-  const title=mode==='immediate'?'正在尋找小U':mode==='scheduled'?'預約任務已建立':'等待確認現金單';
-  const text=offline?'目前連線中斷，以上為最後已知狀態；恢復連線後將更新。':mode==='immediate'?'等待小U承接你的任務，接單後會自動更新。':mode==='scheduled'?'等待小U承接預約任務，承接後會自動更新。':'訂單已建立，請使用下方現金單確認功能；不要重新下單。';
-  const titleEl=document.getElementById('ubeeOrderWaitingTitleRC3'),textEl=document.getElementById('ubeeOrderWaitingTextRC3');
-  const displayTitle=offline?'任務狀態待更新':title;
-  if(titleEl.textContent!==displayTitle)titleEl.textContent=displayTitle;
-  if(textEl.textContent!==text)textEl.textContent=text;
-  card.dataset.mode=mode;card.dataset.offline=String(offline);card.hidden=false;
+  card.hidden=mode!=='immediate';
+  const panel=document.getElementById('step5LiveStatusPanel');
+  if(panel){panel.dataset.waitMode=mode;panel.dataset.waitOffline=String(!!mode&&!navigator.onLine);}
 }
-window.addEventListener('offline',()=>renderUBeeOrderWaitingRC3(currentOrderData));
-window.addEventListener('online',()=>renderUBeeOrderWaitingRC3(currentOrderData));
+
+window.addEventListener('offline',()=>renderUBeeOrderWaitingRC4(currentOrderData));
+window.addEventListener('online',()=>renderUBeeOrderWaitingRC4(currentOrderData));
 
 async function createOrder(options = {}){
   if(isSubmittingOrder){
@@ -11382,7 +11376,7 @@ async function createOrder(options = {}){
     isSubmittingOrder = true;
     btn.disabled = true;
     btn.innerText = '重新確認估價中...';
-    ubeeOrderTransitionRC3.phase('pricing');
+    ubeeOrderTransitionRC4.phase('pricing');
 
     clearTimeout(quoteRefreshTimer);
     quoteRefreshTimer = null;
@@ -11406,13 +11400,13 @@ async function createOrder(options = {}){
     let data=null;
     let payload={};
     if(operationKey){
-      ubeeOrderTransitionRC3.phase('recovering');
+      ubeeOrderTransitionRC4.phase('recovering');
       const recovered=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey));
       if(recovered.orderId)data=recovered;
       else if(recovered.abandoned){localStorage.removeItem(operationStorageKey);operationKey='';pending=null;}
     }
     if(!data){
-    ubeeOrderTransitionRC3.phase('pricing');
+    ubeeOrderTransitionRC4.phase('pricing');
     invalidateQuote();
 
     const freshQuote = await renderEstimate();
@@ -11437,7 +11431,7 @@ async function createOrder(options = {}){
       // Update visible quote/discount; customer must explicitly accept the new amount.
       
       const shown = captureApprovedCustomerCheckoutPricing();
-      for (const id of ['flowConfirmPrice','flowConfirmActionPrice']) {
+      for (const id of ['flowConfirmActionPrice']) {
         const el=document.getElementById(id);
         if(el)el.textContent=shown.base>0?`NT$${shown.payable}`:'待估價';
       }
@@ -11451,7 +11445,7 @@ async function createOrder(options = {}){
     }
 
     btn.innerText = '建立訂單中...';
-    ubeeOrderTransitionRC3.phase('creating');
+    ubeeOrderTransitionRC4.phase('creating');
     payload = getPayload();
     const actualFingerprint=await customerDraftOperationFingerprint(payload,approved);
     if(actualFingerprint!==draftFingerprint){for(const id of ['flowAgree','agreeCheck']){const el=document.getElementById(id);if(el)el.checked=false;}throw new Error('任務內容已更新，請重新確認資料及費用後送出。');}
@@ -11471,7 +11465,7 @@ async function createOrder(options = {}){
       data=await customerApiFetch('/api/orders',{method:'POST',body:JSON.stringify(payload),authPrompt:true});
     }catch(err){
       // Do not generate another key when the write outcome is unknown.
-      ubeeOrderTransitionRC3.phase('recovering');
+      ubeeOrderTransitionRC4.phase('recovering');
       const recovered=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey)).catch(()=>null);
       if(recovered?.orderId)data=recovered;
       else {if(recovered?.abandoned||err.code==='ORDER_DUPLICATE_RECENT'){try{if(JSON.parse(localStorage.getItem(operationStorageKey)||'null')?.key===operationKey)localStorage.removeItem(operationStorageKey);}catch(_){}}throw err;}
@@ -11506,7 +11500,7 @@ async function createOrder(options = {}){
     try{localStorage.setItem(customerScopedKey('ubee_current_order_id'), String(currentOrderId));if(JSON.parse(localStorage.getItem(operationStorageKey)||'null')?.key===operationKey)localStorage.removeItem(operationStorageKey)}
     catch(error){console.warn('UBee 訂單已建立，本機快取無法寫入：',error)}
 
-    ubeeOrderTransitionRC3.phase('created',currentOrderId);
+    ubeeOrderTransitionRC4.phase('created',currentOrderId);
     // Post-create presentation failures must never ask customer to submit again.
     try{setOrderNo(currentOrderId)}catch(error){console.warn('訂單編號顯示失敗：',error)}
     try{showOnlyStep(5)}catch(error){console.warn('追蹤頁啟動失敗：',error)}
@@ -13376,7 +13370,7 @@ function mergeCustomerOrderState(baseOrder = {}, incomingOrder = {}, source = 'u
 }
 
 function selectCustomerTrackingOrder(orderId){
-  if(ubeeOrderTransitionRC3.busy())return false;
+  if(ubeeOrderTransitionRC4.busy())return false;
   const id=String(orderId||'').trim().toUpperCase();
   if(!id)return false;
   const previous=String(currentOrderId||'').trim().toUpperCase();
@@ -13388,7 +13382,7 @@ function selectCustomerTrackingOrder(orderId){
     window.__ubeeCustomerMainOrderSyncAtMs=0;
     stopTrackedRiderListener();
     currentOrderData=null;
-    renderUBeeOrderWaitingRC3(null);
+    renderUBeeOrderWaitingRC4(null);
     selectedPaymentMethod='';
     setOrderNo('-');
   }else if(window.__ubeeCustomerTrackingGate?.stopped){window.__ubeeCustomerTrackingGate=null;}
@@ -15146,10 +15140,16 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-native-flow-actionbar .flow-primary,#productionOrderFlow .ubee-native-flow-actionbar .flow-secondary{min-height:50px!important;margin:0!important;border-radius:14px!important;font-size:15px!important}
 
 #productionOrderFlow .ubee-native-checkout-scroll{padding-bottom:20px!important}
+#productionOrderFlow #flowPageConfirm .rc4-summary-list{margin:0 0 12px}
+#productionOrderFlow #flowPageConfirm .rc4-summary-service{font-size:17px;font-weight:850;padding:13px;border-bottom:1px solid #eef0f1}
+#productionOrderFlow #flowPageConfirm .rc4-summary-details{border-top:1px solid #eef0f1}
+#productionOrderFlow #flowPageConfirm .rc4-summary-details summary{min-height:48px;padding:13px;cursor:pointer;color:#333;font-size:14px;font-weight:750}
+#productionOrderFlow #flowPageConfirm .rc4-summary-details[open] summary{border-bottom:1px solid #eef0f1}
+#productionOrderFlow #flowPageConfirm .rc4-route-meta{color:#666;font-size:13px;line-height:1.5;margin:8px 3px 12px}
+#productionOrderFlow #flowPageConfirm .rc4-payment-row{display:flex;justify-content:space-between;align-items:center;padding:12px 3px;margin-bottom:8px;border-top:1px solid #eee;color:#333;font-size:14px}
+#productionOrderFlow #flowPageConfirm .rc4-payment-row strong{color:#111}
 #productionOrderFlow .ubee-native-checkout-map-section{margin:0 0 18px}
 #productionOrderFlow .ubee-native-checkout-map{height:286px;border-radius:18px}
-#productionOrderFlow .ubee-native-checkout-group{margin:0 0 18px}
-#productionOrderFlow .ubee-native-checkout-group-title{margin:0 4px 7px;color:#777c82;font-size:13px;font-weight:750}
 #productionOrderFlow .ubee-native-checkout-list{overflow:hidden;border:1px solid var(--flow-line);border-radius:17px;background:#fff}
 #productionOrderFlow .ubee-native-checkout-row{width:100%;min-height:58px;display:grid;grid-template-columns:84px minmax(0,1fr) 18px;align-items:center;gap:10px;padding:11px 13px;border:0;border-bottom:1px solid #eef0f1;background:#fff;color:#111;text-align:left}
 #productionOrderFlow .ubee-native-checkout-row:last-child{border-bottom:0}
@@ -15157,10 +15157,6 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-native-checkout-row>span:first-child{color:var(--flow-muted);font-size:13px;font-weight:700}
 #productionOrderFlow .ubee-native-checkout-row>strong{color:#111;font-size:14px;font-weight:750;line-height:1.55;white-space:pre-line;word-break:break-word}
 #productionOrderFlow .ubee-native-checkout-chevron{color:#b6babf;font-size:20px;font-weight:400;text-align:right}
-#productionOrderFlow .ubee-native-checkout-price{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin:0 0 14px;padding:2px 4px}
-#productionOrderFlow .ubee-native-checkout-price span{display:block;color:#777d83;font-size:13px;font-weight:700}
-#productionOrderFlow .ubee-native-checkout-price small{display:block;margin-top:4px;color:#777d83;font-size:13px;font-weight:650}
-#productionOrderFlow .ubee-native-checkout-price>strong{color:#111;font-size:28px;font-weight:850;letter-spacing:-.6px;white-space:nowrap}
 #productionOrderFlow .ubee-native-consent-row{display:grid;grid-template-columns:22px minmax(0,1fr);gap:11px;align-items:start;padding:12px 13px;border:1px solid var(--flow-line);border-radius:16px;background:#fff}
 #productionOrderFlow .ubee-native-consent-row input{width:20px;height:20px;margin:0;accent-color:#111}
 #productionOrderFlow .ubee-native-consent-row strong{display:block;color:#111;font-size:14px;font-weight:800}
@@ -15753,20 +15749,20 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <section class="flow-page" data-page="confirm" id="flowPageConfirm">
 <header class="flow-header">
 <button aria-label="返回" class="flow-back-btn" data-go="options" type="button">‹</button>
-<div class="flow-title-wrap"><div class="flow-title">確認任務</div><div class="flow-subtitle">送出前再確認一次路線、內容與費用</div></div>
+<div class="flow-title-wrap"><div class="flow-title">確認下單</div></div>
 <span></span>
 </header>
 <div class="flow-progress" data-progress="3"></div>
 <div class="flow-scroll ubee-native-create-scroll ubee-native-checkout-scroll">
 <div id="flowSummaryList"></div>
-<section class="ubee-native-checkout-price"><div><span>正式估價</span><small id="flowRouteMeta">正在計算路線與費用</small></div><strong id="flowConfirmPrice">—</strong></section>
+<p class="rc4-route-meta" id="flowRouteMeta" role="status">正在計算路線與費用</p><div class="rc4-payment-row">付款方式 <strong>現金</strong></div>
 
 <label class="ubee-native-consent-row"><input id="flowAgree" type="checkbox"/><span><strong>我已確認任務資訊與付款方式</strong><small>同意以現金付款，並接受 UBee 服務條款與隱私權政策。</small></span></label>
 
 <div class="flow-status" id="flowConfirmStatus"></div>
 <button class="flow-map-retry hidden" id="flowRetryQuote" type="button">重新估價</button>
 </div>
-<div class="ubee-native-checkout-actionbar"><div class="ubee-native-checkout-action-price"><span>預估費用</span><strong id="flowConfirmActionPrice">—</strong></div><button class="flow-primary" id="flowSubmitOrder" type="button">確認下單</button></div>
+<div class="ubee-native-checkout-actionbar"><div class="ubee-native-checkout-action-price"><span>正式估價</span><strong id="flowConfirmActionPrice">—</strong></div><button class="flow-primary" id="flowSubmitOrder" type="button">確認下單</button></div>
 </section>
 
 <section class="flow-page" data-page="search" id="flowPageSearch">
@@ -15863,6 +15859,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-scroll ubee-customer-active-scroll">
 <section class="ubee-native-active-summary" id="step5LiveStatusPanel" aria-live="polite">
 <div class="ubee-native-active-summary-top">
+<div id="ubeeOrderWaitingRC4" hidden aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 120 120"><g fill="none" stroke="#eab308"><circle cx="60" cy="60" r="18" opacity=".75"/><circle cx="60" cy="60" r="34" opacity=".45"/><circle cx="60" cy="60" r="51" opacity=".25"/></g><g class="rc4-radar-sweep"><path d="M60 60L60 9A51 51 0 0 1 111 60Z" fill="#facc15" opacity=".22"/><path d="M60 60H111" stroke="#eab308" stroke-width="2"/></g><circle cx="60" cy="60" r="7" fill="#facc15"/></svg></div>
 <div class="ubee-native-active-eta">
 <div class="ubee-native-active-primary-label" id="step5LiveStatusLabel">目前狀態</div>
 <div class="ubee-native-active-primary" id="step5LiveStatusPrimary">同步中</div>
@@ -15871,16 +15868,11 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <strong id="step5LiveStatusTitle">任務狀態更新中</strong>
 <span id="step5LiveStatusMeta">系統正在讀取最新任務資訊</span>
 </div>
+<p id="ubeeRC4OfflineHint">目前連線中斷，以上為最後已知狀態。</p>
 <div class="ubee-native-active-kicker"><span>訂單編號</span><strong id="orderNo">-</strong></div>
 </div>
 </section>
 
-<section id="ubeeOrderWaitingRC3" hidden aria-label="任務建立及媒合狀態">
-<div class="rc3-created-label">任務已建立</div><div class="rc3-wait-art" aria-hidden="true">
-<svg class="rc3-radar" viewBox="0 0 120 120"><g fill="none" stroke="#eab308"><circle cx="60" cy="60" r="18" opacity=".75"/><circle cx="60" cy="60" r="34" opacity=".45"/><circle cx="60" cy="60" r="51" opacity=".25"/></g><g class="rc3-radar-sweep"><path d="M60 60L60 9A51 51 0 0 1 111 60Z" fill="#facc15" opacity=".22"/><path d="M60 60H111" stroke="#eab308" stroke-width="2"/></g><circle cx="60" cy="60" r="7" fill="#facc15"/></svg>
-<svg class="rc3-calendar" viewBox="0 0 120 120"><circle cx="60" cy="60" r="48" fill="#fff7d1"/><rect x="35" y="39" width="50" height="44" rx="7" fill="none" stroke="#111" stroke-width="3"/><path d="M35 51H85 M47 33V45 M73 33V45 M48 66l8 8 16-17" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-<svg class="rc3-cash" viewBox="0 0 120 120"><circle cx="60" cy="60" r="48" fill="#fff7d1"/><rect x="34" y="43" width="52" height="34" rx="6" fill="none" stroke="#111" stroke-width="3"/><circle cx="60" cy="60" r="9" fill="none" stroke="#111" stroke-width="3"/><path d="M42 51h5 M73 69h5" stroke="#111" stroke-width="3" stroke-linecap="round"/></svg></div>
-<div role="status" aria-live="polite" aria-atomic="true"><h2 id="ubeeOrderWaitingTitleRC3"></h2><p id="ubeeOrderWaitingTextRC3"></p></div></section>
 <section id="ubeeCustomerProgressCard" class="ubee-customer-progress-card ubee-segmented-live-progress-v2" aria-label="任務進度">
   <div class="ubee-customer-progress-head"><strong>目前進度</strong><span id="ubeeCustomerProgressText">系統同步中</span></div>
   <div id="ubeeCustomerProgressTrack" class="ubee-customer-segmented-progress" role="progressbar" aria-label="任務即時進度" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1">
@@ -16885,7 +16877,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   window.restoreUBeeProductionDraft=async function restoreUBeeProductionDraft(d={}){
-    if(ubeeOrderTransitionRC3.busy())return false;
+    if(ubeeOrderTransitionRC4.busy())return false;
     try{
       const group=serviceLabels?.[d.serviceGroup]?String(d.serviceGroup):'send';
       state.service=group;
@@ -17151,20 +17143,17 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
           ];
     const taskValue=`${state.taskName||def.title||serviceLabels[state.service]}${state.serviceCategory&&state.serviceCategory!=='其他'?`｜${state.serviceCategory}`:''}${summaryTaskNote?`\n${summaryTaskNote}`:''}`;
     const optionValue=`${timingLabel()}${state.service==='queue'?`\n預估排隊 ${state.queueMinutes} 分鐘`:state.service==='helper'?`\n預估處理 ${state.taskMinutes} 分鐘`:''}`;
-    const group=(title,rows)=>`<section class="ubee-native-checkout-group"><div class="ubee-native-checkout-group-title">${escapeHtml(title)}</div><div class="ubee-native-checkout-list">${rows.map(([label,value,target])=>`<button class="ubee-native-checkout-row" type="button" data-summary-go="${escapeHtml(target)}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><span class="ubee-native-checkout-chevron" aria-hidden="true">›</span></button>`).join('')}</div></section>`;
-    $('flowSummaryList').innerHTML=[
-      group('路線',routeRows),
-      group('聯絡資訊',contactRows),
-      group('任務', [['任務內容',taskValue,'task'],...(state.service==='drive'?[['車輛資料',[state.driveVehicle.plate,state.driveVehicle.makeModel,state.driveVehicle.color,state.driveVehicle.transmission==='manual'?'手排':'自排',state.driveVehicle.conditionNote].filter(Boolean).join('・'),'task']]:[]),...(state.advancePayment>0?[['預估代墊金額',`NT$${state.advancePayment}`,'task']]:[])]),
-      group(state.service==='drive'?'代駕設定':'配送', [['執行設定',optionValue,'options']])
-    ].join('');
+    const rowsHtml=rows=>rows.map(([label,value,target])=>`<button class="ubee-native-checkout-row" type="button" data-summary-go="${escapeHtml(target)}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><span class="ubee-native-checkout-chevron" aria-hidden="true">›</span></button>`).join('');
+    const vehicleRows=state.service==='drive'?[['車輛資料',[state.driveVehicle.plate,state.driveVehicle.makeModel,state.driveVehicle.color,state.driveVehicle.transmission==='manual'?'手排':'自排',state.driveVehicle.conditionNote].filter(Boolean).join('・'),'task']]:[];
+    $('flowSummaryList').innerHTML=`<section class="ubee-native-checkout-list rc4-summary-list"><div class="rc4-summary-service">${escapeHtml(serviceLabels[state.service]||def.title||'任務')}</div>${rowsHtml([...routeRows,['任務內容',taskValue,'task'],['執行設定',optionValue,'options'],...(state.advancePayment>0?[['預估代墊金額','NT$'+state.advancePayment,'task']]:[])])}<details class="rc4-summary-details"><summary>完整任務資訊</summary>${rowsHtml([...contactRows,...vehicleRows])}</details></section>`;
+
   }
 
   // RC1.2 Quote Stability：正式報價取自 /api/quote，不以可視路線的 Routes API 成敗為前置條件。
   // 保留後端既有報價識別碼、送單前重新估價及費用變動二次確認，絕不在前端自行推算金額。
   let confirmQuoteAttempt = 0;
   async function openConfirm(){
-    if(ubeeOrderTransitionRC3.busy())return;
+    if(ubeeOrderTransitionRC4.busy())return;
     if(!state.pickup||!state.dropoff){showPage('home');status('flowHomeStatus','請先完成取件地點與送達地點。',true);return}
     if(!validateQuickRoute()){showPage('home');status('flowHomeStatus','請先完成任務地點。',true);return}
     if(!validateTask()){if(!['home','task'].includes(state.page))showPage('task');return}
@@ -17183,7 +17172,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowSubmitOrder').disabled=true;
     $('flowRetryQuote').classList.add('hidden');
     status('flowConfirmStatus','');
-    $('flowConfirmPrice').textContent='—';
     $('flowConfirmActionPrice').textContent='—';
     $('flowRouteMeta').textContent='正在取得正式估價';
     showPage('confirm');
@@ -17202,7 +17190,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         return;
       }
       const priceText=`NT$${Math.round(total)}`;
-      $('flowConfirmPrice').textContent=priceText;
       $('flowConfirmActionPrice').textContent=priceText;
       $('flowSubmitOrder').disabled=false;
       const distance=String(quote.distanceText||'').trim();
@@ -17240,7 +17227,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     if(approvedPricing.base<=0||!lastQuoteData?.quoteId){status('flowConfirmStatus','正式估價尚未完成，請重新估價後再送出。',true);$('flowRetryQuote').classList.remove('hidden');return}
     if(!navigator.onLine){status('flowConfirmStatus','目前網路中斷，請恢復連線後再送出。',true);return}
     syncLegacy(true);
-    // RC3: preserve the already approved quote during identity/connection checks.
+    // RC4: preserve the already approved quote during identity/connection checks.
     // 送單前將由 createOrder() 進行唯一的再次正式估價；清除上游同步欄位留下的延遲估價。
     if(typeof quoteRefreshTimer !== 'undefined'){
       clearTimeout(quoteRefreshTimer);
@@ -17254,7 +17241,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     status('flowConfirmStatus','');
     // Do not hide the existing identity sheet; its z-index remains above this transition.
     try{
-      ubeeOrderTransitionRC3.begin();
+      ubeeOrderTransitionRC4.begin();
       if(typeof window.UBeeCustomerCheckBackend==='function' && !await window.UBeeCustomerCheckBackend()){
         throw new Error('目前無法連上 UBee 系統，為避免訂單狀態不明，請確認連線後再試。');
       }
@@ -17263,20 +17250,20 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       if(!navigator.onLine)throw new Error('目前網路中斷，請恢復連線後再送出。');
       if(state.page!=='confirm'||!$('flowAgree').checked)throw new Error('任務確認頁已變更，請重新確認後再送出。');
       state.submitting=true;submitAuthInProgress=false;
-      ubeeOrderTransitionRC3.phase('pricing');
+      ubeeOrderTransitionRC4.phase('pricing');
       if(typeof createOrder!=='function')throw new Error('正式建單功能尚未載入');
       createdOrderId=await createOrder({propagateError:true,approvedPricing});
       if(!createdOrderId)throw new Error('本次送單未取得訂單編號，請先確認原送單結果。');
       if(String(currentOrderId)!==String(createdOrderId))throw new Error('目前顯示的訂單已變更，請至我的訂單確認原任務。');
       restoreFocus=false;
       document.body.classList.add('ubee-active-order');
-      try{showOnlyStep(5);renderUBeeOrderWaitingRC3(currentOrderData)}catch(error){console.warn('UBee 訂單追蹤頁顯示失敗：',error);window.showUBeeCustomerNativeAlert?.('任務已建立，請至我的訂單查看進度。');}
+      try{showOnlyStep(5);renderUBeeOrderWaitingRC4(currentOrderData)}catch(error){console.warn('UBee 訂單追蹤頁顯示失敗：',error);window.showUBeeCustomerNativeAlert?.('任務已建立，請至我的訂單查看進度。');}
     }catch(error){
       console.error('UBee 送單結果：',error);
-      const known=createdOrderId||ubeeOrderTransitionRC3.known();
+      const known=createdOrderId||ubeeOrderTransitionRC4.known();
       if(known){
         restoreFocus=false;
-        if(String(currentOrderId)===String(known)){try{showOnlyStep(5);renderUBeeOrderWaitingRC3(currentOrderData)}catch(_){}}
+        if(String(currentOrderId)===String(known)){try{showOnlyStep(5);renderUBeeOrderWaitingRC4(currentOrderData)}catch(_){}}
         window.showUBeeCustomerNativeAlert?.('任務已建立（'+known+'）。請至原訂單查看或確認現金單，不要重新下單。');
       }else if(error?.code!=='CUSTOMER_IDENTITY_CANCELLED'){
         let pending=false;
@@ -17290,7 +17277,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       if(restoreFocus&&(!lastQuoteData?.quoteId||!(Number(lastEstimatedTotal)>0)))$('flowRetryQuote').classList.remove('hidden');
       // Network guard retains ownership of a network-disabled button.
       submitButton.disabled=!navigator.onLine||!!submitButton.dataset.networkOriginalText||!lastQuoteData?.quoteId||!(Number(lastEstimatedTotal)>0)||!restoreFocus;
-      ubeeOrderTransitionRC3.end(restoreFocus);
+      ubeeOrderTransitionRC4.end(restoreFocus);
     }
   }
 
@@ -17898,7 +17885,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   function showFlow(options={}){
-    if(ubeeOrderTransitionRC3.busy())return false;
+    if(ubeeOrderTransitionRC4.busy())return false;
     // 主動開啟新任務時取消前一次尚未完成的登入續單意圖。
     window.UBeeCheckoutAuthResume?.cancel?.();
     if(options.fresh!==false) resetNewTask(true);
@@ -18757,7 +18744,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     if(el.innerHTML!==html)el.innerHTML=html;
   }
   function renderAppTracking(order){
-    renderUBeeOrderWaitingRC3(order);
+    renderUBeeOrderWaitingRC4(order);
     ensureTrackingCards();
     renderMultiStopProgress(order||currentOrderData);
     renderRider(order || (typeof currentOrderData !== 'undefined' ? currentOrderData : null));
@@ -20649,7 +20636,7 @@ body.ubee-keyboard-open #productionOrderFlow .ubee-my-panel{
   });
 
   window.addEventListener('popstate',event=>{
-    if(ubeeOrderTransitionRC3.busy())return;
+    if(ubeeOrderTransitionRC4.busy())return;
     const route=event.state?.[STATE_KEY];
     if(route) applyRoute(route);
   });
@@ -20778,7 +20765,7 @@ async function showNotifications(options={}){
  return true;
 }
 async function open(target,options={}){
- if(ubeeOrderTransitionRC3.busy())return false;
+ if(ubeeOrderTransitionRC4.busy())return false;
  target=resolve(target);const currentToken=++epoch;
  if(!['initial-url','history','runtime'].includes(options.source))userNavigated=true;
  if(!options.skipHistory&&!['initial-url','history','runtime'].includes(options.source))window.UBeeCustomerNavigation?.pushPrimary?.(target);
@@ -20796,7 +20783,7 @@ async function open(target,options={}){
 const MY_ALIASES=Object.freeze({faq:'help',support:'help',service:'help',guide:'help',pricing:'help',cancellation:'help',feedback:'help',helpguide:'help',orderrules:'help',notifysettings:'settings',locationsettings:'settings',install:'about',privacydata:'about',legal:'about',infohub:'about'});
 const MY_PAGES=Object.freeze({addresses:'v17Addresses',backup:'v17Backup',settings:'v17Settings',help:'v17Help',about:'v17About'});
 function openMySection(section,{fromHistory=false}={}){
- if(ubeeOrderTransitionRC3.busy())return false;
+ if(ubeeOrderTransitionRC4.busy())return false;
  const requested=section;section=Object.hasOwn(MY_ALIASES,section)?MY_ALIASES[section]:section;
  if(!Object.hasOwn(MY_PAGES,section))return false;
  if(!fromHistory)window.UBeeCustomerNavigation?.pushMySection?.(section);
@@ -22737,7 +22724,7 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 #flowPageHelpV17 .ubee-v17-native-faq details>div{padding:8px 14px}
 #flowPageAboutV17 .ubee-v17-native-faq details>.ubee-v17-native-group{margin:8px 10px}
 </style>
-<section id="ubeeOrderTransitionRC3" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="ubeeOrderTransitionTitleRC3" aria-describedby="ubeeOrderTransitionTextRC3">
-<div class="rc3-brand"><span>U</span>Bee</div><div class="rc3-transition-center"><div class="rc3-transition-art"><svg class="rc3-creating-art" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="51" fill="none" stroke="#eee" stroke-width="5"/><g class="rc3-transition-spin"><circle cx="60" cy="60" r="51" fill="none" stroke="#facc15" stroke-width="5" stroke-dasharray="82 239" stroke-linecap="round"/></g><rect x="43" y="37" width="34" height="46" rx="6" fill="none" stroke="#111" stroke-width="3"/><path d="M51 50H69 M51 60H69 M51 70H64" stroke="#111" stroke-width="3" stroke-linecap="round"/></svg><svg class="rc3-created-art" viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" fill="#fff7d1"/><circle cx="60" cy="60" r="37" fill="#facc15"/><path d="M40 60l13 13 27-28" fill="none" stroke="#111" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div role="status" aria-live="polite" aria-atomic="true"><h2 id="ubeeOrderTransitionTitleRC3">正在建立任務</h2><p id="ubeeOrderTransitionTextRC3">正在確認任務資訊</p></div></div><p class="rc3-transition-foot">請勿重複送出訂單。若連線中斷，請先確認原訂單結果。</p></section>
+<section id="ubeeOrderTransitionRC4" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="ubeeOrderTransitionTitleRC4" aria-describedby="ubeeOrderTransitionTextRC4">
+<div class="rc4-spinner" aria-hidden="true"></div><div role="status" aria-live="polite" aria-atomic="true"><h2 id="ubeeOrderTransitionTitleRC4">正在建立任務…</h2><p id="ubeeOrderTransitionTextRC4">請勿重複下單</p></div></section>
 </body>
 </html>
