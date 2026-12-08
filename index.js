@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
 // UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261203-customer-v1-7-0-rc6-3-hf4-9-4-logic-consolidation-stability-hf2-test';
+const UBEE_CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc2-native-task-flow-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -51242,11 +51242,11 @@ app.get('/api/customer/recent-addresses', requireCustomerAuth, async (req, res) 
 // =====================================================
 const CUSTOMER_ORDER_DRAFT_VERSION = 5;
 const CUSTOMER_ORDER_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
-const CUSTOMER_ORDER_DRAFT_GROUPS = new Set(['send','pickup','buy','queue','helper','urgent']);
+const CUSTOMER_ORDER_DRAFT_GROUPS = new Set(['send','pickup','buy','queue','helper','urgent','drive']);
 const CUSTOMER_ORDER_DRAFT_TIMING_TYPES = new Set(['immediate','scheduled','flexible']);
-const CUSTOMER_ORDER_DRAFT_SCHEDULE_GOALS = new Set(['pickup_at','deliver_by']);
+const CUSTOMER_ORDER_DRAFT_SCHEDULE_GOALS = new Set(['pickup_at','complete_by','deliver_by']);
 const CUSTOMER_ORDER_DRAFT_SPEED_TYPES = new Set(['standard','priority','express','economy']);
-const CUSTOMER_ORDER_DRAFT_SERVICE_MODES = new Set(['normal','queue','custom']);
+const CUSTOMER_ORDER_DRAFT_SERVICE_MODES = new Set(['normal','queue','custom','drive']);
 const CUSTOMER_ORDER_DRAFT_REPLACEMENT_POLICIES = new Set(['contact','replace','skip']);
 
 function customerOrderDraftDocument(customerId) {
@@ -51307,7 +51307,7 @@ function normalizeCustomerOrderDraft(input = {}) {
     serviceMode: CUSTOMER_ORDER_DRAFT_SERVICE_MODES.has(serviceModeRaw) ? serviceModeRaw : 'normal',
     speedType: CUSTOMER_ORDER_DRAFT_SPEED_TYPES.has(speedRaw) ? speedRaw : 'standard',
     orderTimingType: CUSTOMER_ORDER_DRAFT_TIMING_TYPES.has(timingRaw) ? timingRaw : 'immediate',
-    scheduleGoal: CUSTOMER_ORDER_DRAFT_SCHEDULE_GOALS.has(scheduleGoalRaw) ? scheduleGoalRaw : 'pickup_at',
+    scheduleGoal: CUSTOMER_ORDER_DRAFT_SCHEDULE_GOALS.has(scheduleGoalRaw) ? (scheduleGoalRaw==='deliver_by'?'complete_by':scheduleGoalRaw) : 'pickup_at',
     requestedScheduleAtMs: normalizeCustomerDraftTime(input.requestedScheduleAtMs),
     flexibleStartAtMs: normalizeCustomerDraftTime(input.flexibleStartAtMs),
     flexibleEndAtMs: normalizeCustomerDraftTime(input.flexibleEndAtMs),
@@ -51339,6 +51339,20 @@ function normalizeCustomerOrderDraft(input = {}) {
     upstairsOption: cleanText(input.upstairsOption || 'none', 30),
     itemSize: cleanText(input.itemSize || '', 40),
     shoppingItems,
+    ...(groupRaw==='buy'&&input.purchaseDetails&&typeof input.purchaseDetails==='object'?{purchaseDetails:{
+      productName:cleanText(input.purchaseDetails.productName||'',100),
+      quantity:cleanText(input.purchaseDetails.quantity||'',40),
+      specification:cleanText(input.purchaseDetails.specification||'',140),
+      outOfStockAction:['contact_customer','similar_item','skip_item'].includes(input.purchaseDetails.outOfStockAction)?input.purchaseDetails.outOfStockAction:'contact_customer',
+      additionalNote:cleanLongText(input.purchaseDetails.additionalNote||'',220)
+    }}:{}),
+    ...(groupRaw==='drive'&&input.driveVehicle&&typeof input.driveVehicle==='object'?{driveVehicle:{
+      plate:cleanText(input.driveVehicle.plate||'',20).toUpperCase(),
+      makeModel:cleanText(input.driveVehicle.makeModel||'',100),
+      color:cleanText(input.driveVehicle.color||'',40),
+      transmission:input.driveVehicle.transmission==='manual'?'manual':'automatic',
+      conditionNote:cleanLongText(input.driveVehicle.conditionNote||'',300)
+    }}:{}),
   };
 }
 
