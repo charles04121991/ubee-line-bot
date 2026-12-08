@@ -1,514 +1,129 @@
-/* UBee Driver V5.24.0 — Smooth Flow RC2｜測試候選；只同步快取版號，推播與進行中任務的更新保護均不變。 */
-/* ============================================================
- * UBee Driver｜騎士端 Service Worker｜V5.24.0 TaskFlow Home A RC1.1 Completed Performance HF1 測試候選 2026-11-13
- * Release: emma2156-202610｜Four Tab Workbench V5.23.5.3
- * Version: emma2156-20261202-rider-v5240-integrated-stability-rc1-test
- *
- * Canonical responsibilities:
- * - V5.23.5.3 Unified My UI & Readability：僅同步 Rider UI 與快取版號，推播／深層連結契約不變。
- * - Rider PWA Cache / Update（同步 V5.21.0 Native My V2、V5.20.5 Production Hardening、V5.20.4 Production Reliability RC1、V5.20.3 Work Settings Interaction Hardening、V5.18.1 Profile Entry Hotfix、V5.18 Native Profile & Performance、V5.17 Rider Menu Native、V5.16 Native Compact Home 與靜默連線恢復；完整保留 V4.15.3 小U申請車主授權 Hotfix、V4.15.2 福利中心 UI Hotfix、V4.15.1 學習中心、V4.15 Native Quiz、V4.14.2 社群免密碼、V4.13 禁止本人自接、V4.12 縣市分區派單）
- * - Web Push / Notification Inbox Deep Link
- * - Presence 與既有背景通知能力
- * - API / 任務資料維持現行 Network 規則
- *
- * 歷史發版註解已收斂；目前 Rider 可見 UI 以 V5 Workbench / Native Shell 為準。
- * ============================================================ */
-const UBEE_CACHE_VERSION = "ubee-rider-pwa-emma2156-20261202-rider-v5240-integrated-stability-rc1-test";
-const UBEE_STATIC_CACHE = `${UBEE_CACHE_VERSION}-static`;
-const UBEE_RUNTIME_CACHE = `${UBEE_CACHE_VERSION}-runtime`;
+/* UBee Customer V1.7.2 RC1 — Native Quick Checkout | Customer SW HF1 (test candidate)
+ * Standalone customer worker. Compatible with /order.html and current backend push payloads.
+ * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
+ */
+'use strict';
+const CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc1-native-quick-checkout-test';
+const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
+const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
+const ORDER_PATH = '/order.html';
+const ICON = '/ubee-customer-icon-192.png';
+const ICONS = new Set([ICON, '/ubee-customer-icon-512.png']);
+const ORIGIN = self.location.origin;
+const SCOPED = new URL(self.registration.scope).origin === ORIGIN && new URL(self.registration.scope).pathname === ORDER_PATH;
 
-const UBEE_PRECACHE_URLS = [
-  "/rider.html",
-  "/rider-manifest.json",
-  "/offline-rider.html",
-  "/ubee-rider-icon-180.png",
-  "/ubee-rider-icon-192.png",
-  "/ubee-rider-icon-512.png",
-  "/ubee-driver-preauth-brand-v1.png"
-];
-
-const UBEE_RIDER_STATIC_PATHS = new Set([
-  "/rider-manifest.json",
-  "/offline-rider.html",
-  "/ubee-rider-icon-180.png",
-  "/ubee-rider-icon-192.png",
-  "/ubee-rider-icon-512.png",
-  "/ubee-driver-preauth-brand-v1.png"
-]);
-
-function isUBeeRiderClientUrl(clientUrl) {
+function customerUrl(value) {
   try {
-    const url = new URL(clientUrl);
-    return (
-      url.origin === self.location.origin &&
-      (
-        url.pathname === "/rider.html" ||
-        url.pathname.endsWith("/rider.html")
-      )
-    );
-  } catch (_) {
-    return false;
-  }
+    const u = new URL(value, ORIGIN);
+    return u.origin === ORIGIN && u.pathname === ORDER_PATH && !u.username && !u.password ? u : null;
+  } catch (_) { return null; }
 }
-
-self.addEventListener("install", event => {
-  event.waitUntil(
-    (async () => {
-      const cache = await caches.open(UBEE_STATIC_CACHE);
-
-      await Promise.all(
-        UBEE_PRECACHE_URLS.map(async url => {
-          try {
-            const request = new Request(url, {
-              method: "GET",
-              cache: "reload"
-            });
-
-            const response = await fetch(request);
-
-            if (response && response.ok) {
-              await cache.put(url, response.clone());
-            }
-          } catch (error) {
-            console.warn(
-              "UBee Rider precache skipped:",
-              url,
-              error
-            );
-          }
-        })
-      );
-
-      // Four Tab Workbench V5.23.5.3：
-      // 有舊版控制中的 Rider 視窗時先保持 waiting，不在進行中任務期間搶先切版。
-      // rider.html 只會在沒有 active task 的安全狀態送 UBEE_SKIP_WAITING。
-    })()
-  );
+function cleanId(value, max) {
+  return typeof value === 'string' && value.length <= max && /^[A-Za-z0-9_-]+$/.test(value) ? value : '';
+}
+function pushRoute(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const requested = customerUrl(data.deepLink || data.url || '');
+  // Existing inbox contract has an explicit type; order progress contract has no type.
+  const inbox = data.type === 'UBEE_CUSTOMER_INBOX';
+  const progress = !data.type && typeof data.tag === 'string' && data.tag.startsWith('ubee-customer-') && !!data.status;
+  if ((!inbox && !progress) || !requested) return null;
+  const orderId = cleanId(data.orderId, 80).toUpperCase();
+  const notificationId = cleanId(data.notificationId, 200);
+  const linkOrder = cleanId(requested.searchParams.get('orderId'), 80).toUpperCase();
+  if (orderId && linkOrder === orderId) {
+    return {kind:'order', orderId, notificationId, url:`${ORDER_PATH}?source=push&orderId=${encodeURIComponent(orderId)}`};
+  }
+  if (inbox && notificationId && requested.searchParams.get('notificationId') === notificationId && requested.searchParams.get('action') === 'notifications') {
+    return {kind:'notification', orderId:'', notificationId, url:`${ORDER_PATH}?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`};
+  }
+  return null;
+}
+function clickRoute(data) {
+  if (!data || data.worker !== 'UBEE_CUSTOMER_SW') return null;
+  const orderId = cleanId(data.orderId, 80).toUpperCase();
+  const notificationId = cleanId(data.notificationId, 200);
+  if (data.kind === 'order' && orderId) return {kind:'order',orderId,notificationId,url:`${ORDER_PATH}?source=push&orderId=${encodeURIComponent(orderId)}`};
+  if (data.kind === 'notification' && notificationId) return {kind:'notification',orderId:'',notificationId,url:`${ORDER_PATH}?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`};
+  return null;
+}
+function offlineResponse() {
+  return new Response('<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UBee｜連線中斷</title><style>body{font:17px system-ui,sans-serif;padding:28px;line-height:1.7;color:#111}a{color:#111}</style><h1>目前無法連線</h1><p>請確認網路連線後再開啟 UBee。此頁無法建立訂單、估價或確認任務。</p><p>若剛才已送出訂單，請恢復連線後先查看訂單狀態，避免重複下單。</p><a href="/order.html">重新開啟 UBee</a></html>', {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+}
+// No skipWaiting or clients.claim: the browser activates updates after old clients close.
+self.addEventListener('activate', event => {
+  if (!SCOPED) return;
+  event.waitUntil((async () => {
+    try {
+      const names = await caches.keys();
+      await Promise.all(names.filter(n => n.startsWith(CACHE_PREFIX) && n !== ICON_CACHE).map(n => caches.delete(n)));
+    } catch (_) { /* cleanup failure does not prevent activation */ }
+  })());
 });
-
-self.addEventListener("activate", event => {
-  event.waitUntil(
-    (async () => {
-      const cacheNames = await caches.keys();
-
-      await Promise.all(
-        cacheNames
-          .filter(name => {
-            const isUBeeRiderCache =
-              name.startsWith("ubee-rider-pwa-") ||
-              name.startsWith("ubee-rider-");
-
-            return (
-              isUBeeRiderCache &&
-              name !== UBEE_STATIC_CACHE &&
-              name !== UBEE_RUNTIME_CACHE
-            );
-          })
-          .map(name => caches.delete(name))
-      );
-
-      await self.clients.claim();
-
-      const riderClients = await self.clients.matchAll({
-        type: "window",
-        includeUncontrolled: true
-      });
-
-      for (const client of riderClients) {
-        try {
-          if (isUBeeRiderClientUrl(client.url)) {
-            client.postMessage({
-              type: "UBEE_RIDER_SW_UPDATED",
-              version: UBEE_CACHE_VERSION
-            });
-          }
-        } catch (_) {}
-      }
-    })()
-  );
-});
-
-self.addEventListener("fetch", event => {
+self.addEventListener('fetch', event => {
+  if (!SCOPED) return;
   const request = event.request;
-
-  if (request.method !== "GET") {
+  if (request.method !== 'GET') return;
+  const u = new URL(request.url);
+  if (u.origin !== ORIGIN) return;
+  if (u.pathname === ORDER_PATH && (request.mode === 'navigate' || request.destination === 'document')) {
+    // Never cache the checkout HTML or an order-specific deep link.
+    event.respondWith(fetch(request, {cache:'no-store'}).catch(() => offlineResponse()));
     return;
   }
-
-  const url = new URL(request.url);
-
-  if (url.origin !== self.location.origin) {
-    return;
-  }
-
-  const isRiderNavigation =
-    (
-      request.mode === "navigate" ||
-      request.destination === "document"
-    ) &&
-    (
-      url.pathname === "/rider.html" ||
-      url.pathname === "/offline-rider.html"
-    );
-
-  const isRiderStaticAsset =
-    UBEE_RIDER_STATIC_PATHS.has(url.pathname);
-
-  if (!isRiderNavigation && !isRiderStaticAsset) {
-    return;
-  }
-
-  // Rider HTML：Network First。
-  // 背景 Presence / Session Restore 相關更新必須優先取得最新版 rider.html，
-  // 網路真的不可用時才退回目前版本 Cache。
-  if (isRiderNavigation) {
-    event.respondWith(
-      (async () => {
-        try {
-          const networkResponse = await fetch(
-            request,
-            { cache: "no-store" }
-          );
-
-          if (networkResponse && networkResponse.ok) {
-            const cache =
-              await caches.open(UBEE_RUNTIME_CACHE);
-
-            if (url.pathname === "/rider.html") {
-              try {
-                await cache.put(
-                  "/rider.html",
-                  networkResponse.clone()
-                );
-              } catch (cacheError) {
-                console.warn("UBee Rider HTML cache write skipped:", cacheError);
-              }
-            } else {
-              try {
-                await cache.put(
-                  request,
-                  networkResponse.clone()
-                );
-              } catch (cacheError) {
-                console.warn("UBee Rider offline page cache write skipped:", cacheError);
-              }
-            }
-          }
-
-          return networkResponse;
-        } catch (_) {
-          return (
-            (await caches.match(
-              request,
-              { ignoreSearch: true }
-            )) ||
-            (await caches.match(
-              "/rider.html",
-              { ignoreSearch: true }
-            )) ||
-            (await caches.match(
-              "/offline-rider.html",
-              { ignoreSearch: true }
-            )) ||
-            Response.error()
-          );
-        }
-      })()
-    );
-
-    return;
-  }
-
-  // Manifest / Offline / Icon：Stale While Revalidate。
-  // 只處理 Rider 白名單，不影響同網域其他 UBee 系統資源。
-  event.respondWith(
-    (async () => {
-      const cachedResponse =
-        await caches.match(
-          request,
-          { ignoreSearch: true }
-        );
-
-      const networkPromise =
-        fetch(request, { cache: "no-cache" })
-          .then(async response => {
-            if (response && response.ok) {
-              const cache =
-                await caches.open(UBEE_RUNTIME_CACHE);
-
-              try {
-                await cache.put(
-                  url.pathname,
-                  response.clone()
-                );
-              } catch (cacheError) {
-                console.warn("UBee Rider static cache write skipped:", cacheError);
-              }
-            }
-
-            return response;
-          })
-          .catch(() => null);
-
-      // 背景快取更新必須綁定事件生命週期，避免 SW 提早被終止。
-      event.waitUntil(networkPromise.then(() => undefined));
-      return (
-        cachedResponse ||
-        (await networkPromise) ||
-        Response.error()
-      );
-    })()
-  );
-});
-
-self.addEventListener("push", event => {
-  let data = {};
-
-  try {
-    data =
-      event.data
-        ? event.data.json()
-        : {};
-  } catch (_) {
-    data = {
-      body:
-        event.data
-          ? event.data.text()
-          : "UBee 有新的任務通知"
-    };
-  }
-
-  try{const target=new URL(data.deepLink||data.url||'/rider.html',self.location.origin);if(target.origin===self.location.origin&&target.pathname==='/order.html')return;}catch(_){}
-  const orderId =
-    String(data.orderId || "")
-      .trim()
-      .toUpperCase();
-  const notificationId = String(data.notificationId || "").trim();
-
-  const fallbackUrl =
-    notificationId
-      ? `/rider.html?tab=notify&notificationId=${encodeURIComponent(notificationId)}&source=push`
-      : orderId
-        ? `/rider.html?orderId=${encodeURIComponent(orderId)}&tab=home&source=push`
-        : "/rider.html?tab=notify&source=push";
-
-  let targetUrl = fallbackUrl;
-
-  try {
-    const requestedUrl =
-      new URL(
-        data.deepLink ||
-        data.url ||
-        fallbackUrl,
-        self.location.origin
-      );
-
-    if (
-      requestedUrl.origin === self.location.origin &&
-      requestedUrl.pathname === "/rider.html"
-    ) {
-      targetUrl =
-        requestedUrl.pathname +
-        requestedUrl.search +
-        requestedUrl.hash;
+  if (!ICONS.has(u.pathname) || request.destination !== 'image') return;
+  event.respondWith((async () => {
+    try {
+      const response = await fetch(request, {cache:'no-cache'});
+      if (response.ok && !response.redirected && /^image\/png(?:\s*;|$)/i.test(response.headers.get('content-type') || '')) {
+        try { const c = await caches.open(ICON_CACHE); await c.put(request, response.clone()); } catch (_) {}
+      }
+      return response;
+    } catch (_) {
+      try { const c = await caches.open(ICON_CACHE); return (await c.match(request)) || Response.error(); } catch (_) { return Response.error(); }
     }
-  } catch (_) {
-    targetUrl = fallbackUrl;
-  }
-
-  const options = {
-    body:
-      data.body ||
-      "有新的 UBee 跑腿任務等待你查看。",
-    icon:
-      data.icon ||
-      "/ubee-rider-icon-192.png",
-    badge:
-      data.badge ||
-      "/ubee-rider-icon-192.png",
-    tag:
-      data.tag ||
-      (
-        notificationId
-          ? `ubee-inbox-${notificationId}`
-          : orderId
-            ? `ubee-order-${orderId}`
-            : "ubee-rider"
-      ),
-    renotify: true,
-    requireInteraction: Boolean(orderId),
-    data: {
-      orderId,
-      notificationId,
-      category:String(data.category || ""),
-      url: targetUrl,
-      type:
-        data.type ||
-        "UBEE_RIDER_PUSH",
-      presenceChannel:
-        "web_push"
-    }
-  };
-
-  event.waitUntil(
-    Promise.all([
-      self.registration.showNotification(
-        data.title || "UBee 跑腿",
-        options
-      ),
-      (orderId || notificationId) &&
-      self.registration.setAppBadge
-        ? self.registration.setAppBadge(1).catch(() => {})
-        : Promise.resolve(),
-      notificationId
-        ? self.clients.matchAll({type:"window",includeUncontrolled:true}).then(list =>
-            Promise.all(list.filter(client=>isUBeeRiderClientUrl(client.url)).map(client=>{
-              try{client.postMessage({type:"UBEE_RIDER_INBOX_DIRTY",notificationId,orderId});}catch(_){}
-              return Promise.resolve();
-            }))
-          ).catch(()=>{})
-        : Promise.resolve()
-    ])
-  );
+  })());
 });
-
-self.addEventListener("notificationclick", event => {
+self.addEventListener('push', event => {
+  let data;
+  try { data = event.data?.json(); } catch (_) { return; }
+  const route = pushRoute(data);
+  if (!route) return;
+  // A legacy root registration may still receive an existing customer subscription.
+  // Only strictly recognized customer payloads are handled; no legacy subscription is deleted.
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0,160) : (route.kind === 'order' ? 'UBee 任務通知' : 'UBee 跑腿');
+  const body = route.kind === 'order' ? '你的 UBee 任務有新的進度，請開啟用戶端查看。' : '你有一則新的 UBee 通知，請開啟用戶端查看。';
+  const tag = typeof data.tag === 'string' && /^ubee-customer-[A-Za-z0-9_-]{1,240}$/.test(data.tag) ? data.tag : (route.kind === 'notification' ? `ubee-customer-inbox-${route.notificationId}` : `ubee-customer-${route.orderId}-${cleanId(data.status,60) || route.notificationId || 'update'}`);
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, {body,icon:ICON,badge:ICON,tag,renotify:false,data:{worker:'UBEE_CUSTOMER_SW',...route}});
+    if (SCOPED && typeof self.registration.setAppBadge === 'function') {
+      try { await self.registration.setAppBadge(); } catch (_) {} // dot, not a fabricated unread count
+    }
+  })());
+});
+self.addEventListener('notificationclick', event => {
+  const route = clickRoute(event.notification.data);
+  if (!route) return;
   event.notification.close();
-
-  const data =
-    event.notification.data || {};
-
-  const orderId =
-    String(data.orderId || "")
-      .trim()
-      .toUpperCase();
-  const notificationId = String(data.notificationId || "").trim();
-
-  const fallbackUrl =
-    notificationId
-      ? `/rider.html?tab=notify&notificationId=${encodeURIComponent(notificationId)}&source=push`
-      : orderId
-        ? `/rider.html?orderId=${encodeURIComponent(orderId)}&tab=home&source=push`
-        : "/rider.html?tab=notify&source=push";
-
-  let targetUrl;
-
-  try {
-    const requestedUrl =
-      new URL(
-        data.url || fallbackUrl,
-        self.location.origin
-      );
-
-    if (
-      requestedUrl.origin !== self.location.origin ||
-      requestedUrl.pathname !== "/rider.html"
-    ) {
-      targetUrl =
-        new URL(
-          fallbackUrl,
-          self.location.origin
-        ).href;
-    } else {
-      targetUrl =
-        requestedUrl.href;
+  event.waitUntil((async () => {
+    const target = new URL(route.url, ORIGIN).href;
+    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    // Never navigate an existing checkout tab away from an unsent draft.
+    const matching = windows.find(c => customerUrl(c.url)?.href === target);
+    if (matching) {
+      try {
+        await matching.focus();
+        matching.postMessage({type:route.kind === 'order'?'UBEE_CUSTOMER_OPEN_ORDER':'UBEE_CUSTOMER_OPEN_NOTIFICATION',orderId:route.orderId,notificationId:route.notificationId,url:route.url});
+        return;
+      } catch (_) {}
     }
-  } catch (_) {
-    targetUrl =
-      new URL(
-        fallbackUrl,
-        self.location.origin
-      ).href;
-  }
-
-  event.waitUntil(
-    (async () => {
-      const windowClients =
-        await clients.matchAll({
-          type: "window",
-          includeUncontrolled: true
-        });
-
-      const riderClient =
-        windowClients.find(client =>
-          isUBeeRiderClientUrl(client.url)
-        );
-
-      if (riderClient) {
-        try {
-          let activeClient =
-            riderClient;
-
-          if ("navigate" in riderClient) {
-            const navigatedClient =
-              await riderClient.navigate(
-                targetUrl
-              );
-
-            if (navigatedClient) {
-              activeClient =
-                navigatedClient;
-            }
-          }
-
-          if ("focus" in activeClient) {
-            await activeClient.focus();
-          }
-
-          try {
-            activeClient.postMessage(notificationId ? {
-              type:"UBEE_OPEN_NOTIFICATION",
-              notificationId,
-              orderId,
-              url:targetUrl
-            } : {
-              type:"UBEE_OPEN_ORDER",
-              orderId,
-              url:targetUrl
-            });
-          } catch (_) {}
-
-          // V5.3：點開一則 Push 不代表所有通知都已讀；Badge 交由 Rider Inbox 依後端 unreadCount 同步。
-          return;
-        } catch (_) {}
-      }
-
-      if (clients.openWindow) {
-        await clients.openWindow(
-          targetUrl
-        );
-      }
-
-      if (
-        !notificationId &&
-        self.registration.clearAppBadge
-      ) {
-        await self.registration.clearAppBadge().catch(() => {});
-      }
-    })()
-  );
+    if (typeof self.clients.openWindow === 'function') await self.clients.openWindow(target);
+  })());
 });
-
-self.addEventListener("message", event => {
-  const data =
-    event.data || {};
-
-  if (
-    data.type === "UBEE_CLEAR_BADGE" &&
-    self.registration.clearAppBadge
-  ) {
-    event.waitUntil(
-      self.registration
-        .clearAppBadge()
-        .catch(() => {})
-    );
-
-    return;
+self.addEventListener('message', event => {
+  if (!SCOPED || !customerUrl(event.source?.url)) return;
+  if (event.data?.type === 'UBEE_CUSTOMER_CLEAR_BADGE' && typeof self.registration.clearAppBadge === 'function') {
+    event.waitUntil(Promise.resolve().then(() => self.registration.clearAppBadge()).catch(() => {}));
   }
-
-  if (
-    data.type === "UBEE_SKIP_WAITING"
-  ) {
-    self.skipWaiting();
-  }
+  // Ignore UBEE_SKIP_WAITING and all rider / unknown commands.
 });
