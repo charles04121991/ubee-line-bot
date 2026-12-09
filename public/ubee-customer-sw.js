@@ -1,9 +1,9 @@
-/* iUBee Customer V1.8.0 RC1-HF3 — Light Theme Consolidation Hotfix | Customer SW HF1 (test candidate)
+/* iUBee Customer V1.8.0 RC2 — Native Notification Center | Customer SW HF1 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf3-light-theme-test';
+const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc2-native-notification-center-test';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
 const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
 const ORDER_PATH = '/order.html';
