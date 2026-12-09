@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// iUBee Customer V1.8.0 RC2 — Native Notification Center (TEST CANDIDATE)
+// iUBee Customer V1.8.0 RC3 — Task Lifecycle Integrity & Native Experience (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc2-native-notification-center-test';
+const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc3-integrated-lifecycle-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -2674,6 +2674,26 @@ function formatScheduleLabelFromMs(startMs, endMs = 0, timingType = 'scheduled')
   return startText;
 }
 
+function customerScheduleWorkMs(data = {}, durationSeconds = 0) {
+  const mode = String(data.serviceMode || '').trim().toLowerCase();
+  const minutes = mode === 'queue' ? Number(data.queueMinutes) : mode === 'custom' ? Number(data.taskMinutes) : 0;
+  const route = Number(durationSeconds);
+  return (Number.isFinite(route) && route > 0 ? route * 1000 : 0) + (Number.isFinite(minutes) && minutes > 0 ? minutes * 60000 : 0) + 15 * 60000;
+}
+function customerScheduleFeasibilityError(data = {}, durationSeconds = 0, nowMs = Date.now()) {
+  const timing = normalizeOrderTimingType(data.orderTimingType);
+  const min = nowMs + 30 * 60000;
+  if (timing === UBEE_ORDER_TIMING_TYPES.SCHEDULED) {
+    const at = getScheduleTimestampMs(data.requestedScheduleAtMs);
+    if (!at || at < min) return '預約時間至少需要晚於現在 30 分鐘。';
+    if (String(data.scheduleGoal || '').toLowerCase() === 'complete_by' && at < nowMs + customerScheduleWorkMs(data, durationSeconds)) return '指定完成時間不足以容納預估路程、現場作業與 15 分鐘準備時間，請延後完成時間。';
+  }
+  if (timing === UBEE_ORDER_TIMING_TYPES.FLEXIBLE) {
+    const start = getScheduleTimestampMs(data.flexibleStartAtMs), end = getScheduleTimestampMs(data.flexibleEndAtMs);
+    if (!start || !end || start < min || end <= start || end-start > 12*3600000) return '請選擇正確的彈性預約時段（至少提前 30 分鐘，單一時段最長 12 小時）。';
+  }
+  return '';
+}
 function buildOrderScheduleMetadata(data = {}, durationSeconds = 0) {
   const timingType =
     normalizeOrderTimingType(data.orderTimingType);
@@ -2692,10 +2712,7 @@ function buildOrderScheduleMetadata(data = {}, durationSeconds = 0) {
     };
   }
 
-  const routeDurationMs =
-    Math.max(0, Number(durationSeconds || 0)) * 1000;
-
-  const handlingBufferMs = 15 * 60 * 1000;
+  const workMs = customerScheduleWorkMs(data, durationSeconds);
 
   if (timingType === UBEE_ORDER_TIMING_TYPES.FLEXIBLE) {
     const startMs =
@@ -2740,9 +2757,7 @@ function buildOrderScheduleMetadata(data = {}, durationSeconds = 0) {
     goal === 'complete_by'
       ? Math.max(
           Date.now(),
-          requestedMs -
-            routeDurationMs -
-            handlingBufferMs
+          requestedMs - workMs
         )
       : requestedMs;
 
@@ -2752,7 +2767,7 @@ function buildOrderScheduleMetadata(data = {}, durationSeconds = 0) {
       : plannedStartMs +
         Math.max(
           60 * 60 * 1000,
-          routeDurationMs + handlingBufferMs
+          workMs
         );
 
   return {
@@ -11021,6 +11036,9 @@ function buildRiderPendingTaskPreview(order = {}) {
     requiresInquiry: normalizeTaskHandoffMode(taskDetails.handoffMode) === 'inquire',
     requiresPickup: normalizeTaskHandoffMode(taskDetails.handoffMode) === 'pickup',
     requiresDelivery: normalizeTaskHandoffMode(taskDetails.handoffMode) === 'deliver',
+    fragile:taskDetails.fragile===true,
+    checklist:Array.isArray(taskDetails.checklist)?taskDetails.checklist.slice(0,10).map(v=>sanitizeRiderPendingPreviewText(v,100)).filter(Boolean):[],
+    purchaseReportRequired:taskDetails.purchaseReportRequired===true,receiptPhotoRequested:taskDetails.receiptPhotoRequested===true,
     schemaVersion: 'task-details-v2',
   };
 
@@ -19752,6 +19770,8 @@ function dispatchConsoleV641Order(doc){
     note:String(o.note||''),
     item:String(o.item||''),
     taskDetails:o.taskDetails&&typeof o.taskDetails==='object'?o.taskDetails:{},
+    shoppingItems:Array.isArray(o.shoppingItems)?o.shoppingItems.slice(0,20):[],
+    singlePointTask:o.singlePointTask===true,serviceGroup:String(o.serviceGroup||''),serviceMode:String(o.serviceMode||''),queueMinutes:Number(o.queueMinutes||0),taskMinutes:Number(o.taskMinutes||0),
     taskExecutionReady:o.taskExecutionReady===true,
     taskExecutionMissing:Array.isArray(o.taskExecutionMissing)?o.taskExecutionMissing.slice(0,30):[],
     taskExecutionReport:o.taskExecutionReport&&typeof o.taskExecutionReport==='object'?o.taskExecutionReport:{},
@@ -31569,13 +31589,8 @@ function validateOrderInput(data) {
   if (isPurchaseOrder) {
     const purchaseDetails = normalizePurchaseDetailsInput(data.purchaseDetails);
 
-    if (!purchaseDetails.productName) {
-      errors.push('請填寫要購買的商品名稱。');
-    }
-
-    if (!purchaseDetails.quantity) {
-      errors.push('請填寫商品數量。');
-    }
+    if (!purchaseDetails.items.length || purchaseDetails.items.some(i=>!i.name||!i.quantity)) errors.push('每項代買商品都必須填寫名稱與數量。');
+    if (buildPurchaseDetailsTaskNote(purchaseDetails).length > ORDER_INPUT_LIMITS.note) errors.push('商品清單與備註合計過長，請縮短內容，避免舊版小U漏看商品。');
   }
 
   Object.entries(ORDER_INPUT_LIMITS).forEach(([key, limit]) => {
@@ -34387,35 +34402,23 @@ function getPurchaseOutOfStockLabel(value) {
   }[normalizePurchaseOutOfStockAction(value)];
 }
 
-function normalizePurchaseDetailsInput(value) {
+function normalizePurchaseDetailsInput(value, fallbackItems = []) {
   const source = value && typeof value === 'object' ? value : {};
-
-  return {
-    productName: cleanText(source.productName || source.itemName || '', 100),
-    quantity: cleanText(source.quantity || '', 40),
-    specification: cleanLongText(source.specification || source.spec || '', 140),
-    outOfStockAction: normalizePurchaseOutOfStockAction(
-      source.outOfStockAction || source.replacementPolicy
-    ),
-    additionalNote: cleanLongText(
-      source.additionalNote || source.note || '',
-      220
-    ),
-  };
+  const action = normalizePurchaseOutOfStockAction(source.outOfStockAction || source.replacementPolicy);
+  const raw = Array.isArray(source.items) ? source.items : (Array.isArray(fallbackItems) && fallbackItems.length ? fallbackItems : [source]);
+  const items = raw.slice(0,20).map(item=>({
+    name: cleanText(item?.name || item?.productName || item?.itemName || '', 100),
+    quantity: cleanText(item?.quantity || '', 40),
+    specification: cleanLongText(item?.specification || item?.spec || '', 140),
+    replacementPolicy: action === 'similar_item' ? 'similar' : action === 'skip_item' ? 'skip' : 'contact'
+  }));
+  const first=items[0]||{};
+  return {productName:first.name||'',quantity:first.quantity||'',specification:first.specification||'',outOfStockAction:action,additionalNote:cleanLongText(source.additionalNote || source.note || '',220),items};
 }
-
 function buildPurchaseDetailsTaskNote(value) {
-  const details = normalizePurchaseDetailsInput(value);
-
-  return [
-    details.productName ? `商品：${details.productName}` : '',
-    details.quantity ? `數量：${details.quantity}` : '',
-    details.specification ? `規格：${details.specification}` : '',
-    `缺貨處理：${getPurchaseOutOfStockLabel(details.outOfStockAction)}`,
-    details.additionalNote ? `其他需求：${details.additionalNote}` : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const details=normalizePurchaseDetailsInput(value);
+  // Canonical details are structured, not truncated into the legacy note field.
+  return [details.items.length>1?`共 ${details.items.length} 項商品，請查看商品清單`:'',...details.items.map((i,n)=>[i.name?`${details.items.length>1?`商品 ${n+1}`:'商品'}：${i.name}`:'',i.quantity?`數量：${i.quantity}`:'',i.specification?`規格：${i.specification}`:''].filter(Boolean).join('\n')),`缺貨處理：${getPurchaseOutOfStockLabel(details.outOfStockAction)}`,details.additionalNote?`其他需求：${details.additionalNote}`:''].filter(Boolean).join('\n');
 }
 
 // ============================================================
@@ -34450,9 +34453,16 @@ function getTaskHandoffModeLabel(value) {
   }[normalizeTaskHandoffMode(value)];
 }
 
+function normalizeCustomerTaskExtras(raw={}) {
+  const x=raw&&typeof raw==='object'?raw:{};
+  return {fragile:x.fragile===true,handoffInstructions:cleanLongText(x.handoffInstructions||'',200),checklist:Array.isArray(x.checklist)?x.checklist.slice(0,10).map(v=>cleanText(v,100)).filter(Boolean):[],completionCondition:cleanLongText(x.completionCondition||'',200),purchaseReportRequired:x.purchaseReportRequired===true,receiptPhotoRequested:x.receiptPhotoRequested===true,parkingInstructions:cleanLongText(x.parkingInstructions||'',200)};
+}
 function buildCanonicalTaskRequirementDetails(raw = {}) {
   const source = raw && typeof raw === 'object' ? raw : {};
-  const reportMode = normalizeTaskReportMode(source.reportMode);
+  const extras=normalizeCustomerTaskExtras(source);
+  let reportMode = normalizeTaskReportMode(source.reportMode);
+  if(extras.purchaseReportRequired||extras.checklist.length||extras.completionCondition) reportMode=['photo','photo_text'].includes(reportMode)?'photo_text':'text';
+  if(extras.receiptPhotoRequested) reportMode=reportMode==='text'||reportMode==='photo_text'?'photo_text':'photo';
   const handoffMode = normalizeTaskHandoffMode(source.handoffMode);
 
   return {
@@ -34465,11 +34475,19 @@ function buildCanonicalTaskRequirementDetails(raw = {}) {
     requiresInquiry: handoffMode === 'inquire',
     requiresPickup: handoffMode === 'pickup',
     requiresDelivery: handoffMode === 'deliver',
+    ...extras,
     schemaVersion: 'task-details-v2',
   };
 }
 
 
+function normalizeCustomerExecutionResults(source={}) {
+  const amount=source.purchaseAmountReported;
+  const validAmount=(typeof amount==='number'||typeof amount==='string'&&/^\d+$/.test(amount.trim()))&&Number.isSafeInteger(Number(amount))&&Number(amount)>=0&&Number(amount)<=1000000;
+  const results=Array.isArray(source.purchaseResults)?source.purchaseResults.slice(0,20).map(v=>['purchased','substituted','skipped','unavailable'].includes(v)?v:''):[];
+  const checklistResults=Array.isArray(source.checklistResults)?source.checklistResults.slice(0,10).map(v=>['done','not_done'].includes(v)?v:''):[];
+  return {structuredResultsVersion:source.structuredResultsVersion===1?1:0,purchaseAmountReported:validAmount?Number(amount):null,purchaseResults:results,checklistResults};
+}
 function normalizeTaskExecutionReport(raw = {}) {
   const source = raw && typeof raw === 'object' ? raw : {};
   const photo = source.photo && typeof source.photo === 'object'
@@ -34490,6 +34508,7 @@ function normalizeTaskExecutionReport(raw = {}) {
     photo,
     submittedAtMs: Math.max(0, Math.round(Number(source.submittedAtMs || 0))),
     submittedByRiderId: cleanText(source.submittedByRiderId || '', 100),
+    ...normalizeCustomerExecutionResults(source),
     schemaVersion: 'task-execution-report-v1',
   };
 }
@@ -34512,6 +34531,12 @@ function getTaskExecutionCompletionState(order = {}, rawReport = null) {
     missing.push(requirements.handoffModeLabel || '現場交接確認');
   }
 
+  if(requirements.purchaseReportRequired&&report.structuredResultsVersion===1){
+    const items=Array.isArray(order.shoppingItems)?order.shoppingItems:[];
+    if(report.purchaseAmountReported===null) missing.push('實際商品金額回報');
+    if(!items.length||report.purchaseResults.length!==items.length||report.purchaseResults.some(v=>!v)) missing.push('各商品採買結果');
+  }
+  if(report.structuredResultsVersion===1&&requirements.checklist.length&&(report.checklistResults.length!==requirements.checklist.length||report.checklistResults.some(v=>!v)))missing.push('逐項任務回報');
   return {
     requirements,
     report,
@@ -34561,6 +34586,7 @@ async function buildCustomerTaskExecutionReportForApi(order = {}) {
   const report = normalizeTaskExecutionReport(order.taskExecutionReport || {});
   return {
     text: report.text,
+    ...normalizeCustomerExecutionResults(report),
     handoffConfirmed: report.handoffConfirmed,
     hasPhoto: Boolean(report.photo?.storagePath),
     photoUrl: report.photo?.storagePath
@@ -34895,7 +34921,7 @@ function createOrderFromApi(data) {
     : null;
 
   const purchaseDetails = normalizePurchaseDetailsInput(
-    data.purchaseDetails
+    data.purchaseDetails, data.shoppingItems
   );
 
   const generatedPurchaseNote =
@@ -34938,7 +34964,13 @@ function createOrderFromApi(data) {
       : {};
 
   const canonicalTaskRequirements =
-    buildCanonicalTaskRequirementDetails(rawTaskDetails);
+    buildCanonicalTaskRequirementDetails({...rawTaskDetails,
+      fragile:serviceKey==='send'&&rawTaskDetails.fragile===true,
+      checklist:serviceKey==='helper'?rawTaskDetails.checklist:[],
+      completionCondition:serviceKey==='helper'?rawTaskDetails.completionCondition:'',
+      purchaseReportRequired:serviceKey==='buy'&&rawTaskDetails.purchaseReportRequired===true,
+      receiptPhotoRequested:serviceKey==='buy'&&rawTaskDetails.receiptPhotoRequested===true,
+      parkingInstructions:serviceKey==='drive'?rawTaskDetails.parkingInstructions:''});
 
   const isPurchaseTask =
     serviceKey === 'buy' ||
@@ -35175,28 +35207,7 @@ function createOrderFromApi(data) {
       ? String(data.proofRequired)
       : 'none',
     proofRequiredLabel: cleanText(data.proofRequiredLabel || '', 80),
-    shoppingItems: Array.isArray(data.shoppingItems)
-      ? data.shoppingItems.slice(0, 20).map(item => ({
-          name: cleanText(item?.name || '', 120),
-          quantity: cleanText(item?.quantity || '', 30),
-          specification: cleanLongText(item?.specification || item?.spec || '', 160),
-          budget: cleanText(item?.budget || '', 30),
-          replacementPolicy: cleanText(item?.replacementPolicy || '', 40),
-        })).filter(item => item.name)
-      : purchaseDetails.productName
-        ? [{
-            name: purchaseDetails.productName,
-            quantity: purchaseDetails.quantity,
-            specification: purchaseDetails.specification,
-            budget: cleanText(data.advancePayment || '', 30),
-            replacementPolicy:
-              purchaseDetails.outOfStockAction === 'similar_item'
-                ? 'similar'
-                : purchaseDetails.outOfStockAction === 'skip_item'
-                  ? 'skip'
-                  : 'contact',
-          }]
-        : [],
+    shoppingItems: isPurchaseTask ? purchaseDetails.items.map(item=>({...item,budget:''})) : [],
     addressCenterVersion: cleanText(data.addressCenterVersion || '', 50),
     clientSchemaVersion: cleanText(data.clientSchemaVersion || '', 80),
 
@@ -36276,6 +36287,8 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
     // queue 與同地點任務已在上方阻擋第二站，不再執行固定 +50 舊函式。
     price = applyCustomerSecondStopPrice(price, distance, resolvedServiceMode);
 
+    const scheduleError = customerScheduleFeasibilityError({serviceMode:resolvedServiceMode,queueMinutes,taskMinutes,orderTimingType:req.query.orderTimingType || req.query.timingType, scheduleGoal:req.query.scheduleGoal,requestedScheduleAtMs:req.query.requestedScheduleAtMs || req.query.scheduledAtMs || req.query.scheduledAt,flexibleStartAtMs:req.query.flexibleStartAtMs || req.query.scheduleWindowStartAtMs,flexibleEndAtMs:req.query.flexibleEndAtMs || req.query.scheduleWindowEndAtMs}, isQueueTask ? 0 : Number(distance?.durationSeconds || 0));
+    if (scheduleError) return res.status(400).json({success:false,code:'CUSTOMER_SCHEDULE_INFEASIBLE',error:scheduleError});
     const quoteSnapshot = await createDynamicPricingQuoteSnapshot({
       price,
       requestData: {
@@ -39630,6 +39643,7 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
       {...req.customerAuth.account, phone:req.customerAuth.account.authMode==='guest_order' ? req.customerAuth.account.guestContactPhone : req.customerAuth.account.phone},
       req.customerAuth.customerId
     );
+    if ((Array.isArray(req.body.purchaseDetails?.items) && req.body.purchaseDetails.items.length>20) || (Array.isArray(req.body.shoppingItems) && req.body.shoppingItems.length>20)) return res.status(400).json({success:false,error:'一次最多可建立 20 項採買商品。'});
     const data = createOrderFromApi(req.body);
     data.customerAccessMode=req.customerAuth.account.authMode==='guest_order'?'guest_order':'legacy_customer';
     data.uCoinDisabled=true; // RC6: all newly created customer orders, including old member sessions.
@@ -39998,6 +40012,8 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
 const serviceSubtotal = Math.max(0, Math.round(Number(price.total || price.serviceSubtotal || 0)));
 const customerPayableTotal = serviceSubtotal + advancePayment;
 
+    const scheduleError = customerScheduleFeasibilityError(data, data.serviceMode === 'queue' ? 0 : Number(distance?.durationSeconds || 0));
+    if (scheduleError) return res.status(400).json({success:false,code:'CUSTOMER_SCHEDULE_INFEASIBLE',error:scheduleError});
     const scheduleMetadata =
       buildOrderScheduleMetadata(
         data,
@@ -42645,7 +42661,8 @@ app.post(
       }
 
       const currentReport = normalizeTaskExecutionReport(order.taskExecutionReport || {});
-      const reportText = cleanLongText(req.body?.text || currentReport.text || '', 1200);
+      const reportText = cleanLongText(req.body?.text ?? currentReport.text ?? '', 1200);
+      let executionResults;try{executionResults=req.body?.executionResults?JSON.parse(String(req.body.executionResults)):null;if(executionResults&&typeof executionResults!=='object')throw Error('invalid');}catch(_){return res.status(400).json({success:false,message:'任務回報格式錯誤。'});}
       const handoffConfirmed =
         req.body?.handoffConfirmed === true ||
         String(req.body?.handoffConfirmed || '').trim() === '1' ||
@@ -42658,7 +42675,7 @@ app.post(
         const bucket = admin.storage().bucket(TASK_EXECUTION_STORAGE_BUCKET);
         const sha256 = crypto.createHash('sha256').update(req.file.buffer).digest('hex');
         const extension = taskExecutionPhotoExtension(req.file.mimetype, req.file.originalname);
-        const storagePath = `task-execution-reports/${safeOrderId}/${identity.riderId || identity.riderDocId}/${Date.now()}-${sha256.slice(0, 16)}.${extension}`;
+        const storagePath = `task-execution-reports/${safeOrderId}/${identity.riderId || identity.riderDocId}/${Date.now()}-${crypto.randomBytes(8).toString('hex')}-${sha256.slice(0, 16)}.${extension}`;
         const file = bucket.file(storagePath);
         await file.save(req.file.buffer, {
           resumable: false,
@@ -42683,29 +42700,26 @@ app.post(
           originalName: cleanText(req.file.originalname || '', 180),
           uploadedAtMs: Date.now(),
         };
-        if (currentReport.photo?.storagePath) previousPhotoToDelete = currentReport.photo;
+
       }
 
-      const nextReport = normalizeTaskExecutionReport({
-        ...currentReport,
-        text: reportText,
-        handoffConfirmed,
-        photo: newPhoto || currentReport.photo,
-        submittedAtMs: Date.now(),
-        submittedByRiderId: identity.riderId || identity.riderDocId || '',
+      const {nextReport,completionState,previousPhoto}=await db.runTransaction(async tx=>{
+        const latest=await tx.get(orderRef);
+        if(!latest.exists||!isOrderBelongsToRider(latest.data(),identity))throw lifecycleConflict('TASK_REPORT_OWNER_CHANGED','任務已變更，請重新確認。');
+        const live=latest.data()||{};
+        if(['completed','done','cancelled','canceled'].includes(String(live.status||'').toLowerCase()))throw lifecycleConflict('TASK_REPORT_CLOSED','任務已結束，無法修改回報。');
+        const prior=normalizeTaskExecutionReport(live.taskExecutionReport||{});
+        if(prior.submittedAtMs!==currentReport.submittedAtMs || String(prior.photo?.storagePath||'')!==String(currentReport.photo?.storagePath||''))throw lifecycleConflict('TASK_REPORT_CONFLICT','已有較新的回報，請重新開啟任務。');
+        if(executionResults&&executionResults.structuredResultsVersion!==1)throw lifecycleConflict('TASK_REPORT_VERSION_INVALID','任務回報版本不符，請重新開啟 App。');
+        const nextReport=normalizeTaskExecutionReport({...prior,...(executionResults?normalizeCustomerExecutionResults(executionResults):{}),text:reportText,handoffConfirmed,photo:newPhoto||prior.photo,submittedAtMs:Date.now(),submittedByRiderId:identity.riderId||identity.riderDocId||''});
+        const completionState=getTaskExecutionCompletionState(live,nextReport);
+        tx.set(orderRef,{taskExecutionReport:nextReport,taskExecutionReady:completionState.ready,taskExecutionMissing:completionState.missing,taskExecutionUpdatedAtMs:Date.now(),taskExecutionUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),updatedAt:admin.firestore.FieldValue.serverTimestamp()},{merge:true});
+        return {nextReport,completionState,previousPhoto:prior.photo};
       });
-      const completionState = getTaskExecutionCompletionState(order, nextReport);
+      if(newPhoto?.storagePath)previousPhotoToDelete=previousPhoto;
+      const committedPhoto=newPhoto;newPhoto=null;
 
-      await orderRef.set({
-        taskExecutionReport: nextReport,
-        taskExecutionReady: completionState.ready,
-        taskExecutionMissing: completionState.missing,
-        taskExecutionUpdatedAtMs: Date.now(),
-        taskExecutionUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      }, { merge: true });
-
-      if (previousPhotoToDelete?.storagePath && newPhoto?.storagePath) {
+      if (previousPhotoToDelete?.storagePath && committedPhoto?.storagePath && previousPhotoToDelete.storagePath!==committedPhoto.storagePath) {
         try {
           const oldBucket = admin.storage().bucket(previousPhotoToDelete.storageBucket || TASK_EXECUTION_STORAGE_BUCKET);
           await oldBucket.file(previousPhotoToDelete.storagePath).delete({ ignoreNotFound: true });
@@ -42721,6 +42735,7 @@ app.post(
         missing: completionState.missing,
         report: {
           text: nextReport.text,
+          ...normalizeCustomerExecutionResults(nextReport),
           handoffConfirmed: nextReport.handoffConfirmed,
           hasPhoto: Boolean(nextReport.photo?.storagePath),
           submittedAtMs: nextReport.submittedAtMs,
@@ -42728,12 +42743,14 @@ app.post(
       });
     } catch (error) {
       if (newPhoto?.storagePath) {
+        // On an uncertain commit, retain the object unless the latest authoritative document proves it is unreferenced.
         try {
-          await admin.storage().bucket(newPhoto.storageBucket || TASK_EXECUTION_STORAGE_BUCKET).file(newPhoto.storagePath).delete({ ignoreNotFound: true });
+          const latest=await db.collection('orders').doc(String(req.params.orderId||'').trim().toUpperCase()).get();
+          if(latest.exists&&latest.data()?.taskExecutionReport?.photo?.storagePath!==newPhoto.storagePath)await admin.storage().bucket(newPhoto.storageBucket||TASK_EXECUTION_STORAGE_BUCKET).file(newPhoto.storagePath).delete({ignoreNotFound:true});
         } catch (_) {}
       }
       console.error('❌ 任務完成回報儲存失敗：', error);
-      return res.status(500).json({ success: false, message: '任務完成回報儲存失敗，請稍後再試。' });
+      return res.status(error?.statusCode||500).json({ success: false, code:error?.code||'TASK_REPORT_FAILED', message:error?.statusCode===409?error.message:'任務完成回報儲存失敗，請稍後再試。' });
     }
   }
 );
@@ -43749,12 +43766,10 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
     // Customer Live Tracking V1.1：
     // 主訂單輪詢直接回傳安全 tracking 摘要，讓客戶不必等備援 tracking API
     // 才知道「已接單／小U名稱／GPS／ETA」。不暴露 riderDocId 或 riderPhone。
-    const customerTrackingSummary =
-      buildCustomerTrackingPayload(
-        order,
-        null,
-        Date.now()
-      );
+    const customerTrackingSummary = {
+      ...buildCustomerTrackingPayload(order,null,Date.now()),
+      incidentChecked:false
+    };
 
     return res.json({
       success: true,
@@ -43899,31 +43914,14 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
           order.estimatedTime ||
           '',
 
-        total:
-          order.total,
-
-        serviceSubtotal:
-          order.serviceSubtotal ||
-          order.serviceTotal ||
-          0,
-
-        customerPayableTotal:
-          order.customerPayableTotal ||
-          order.payableTotal ||
-          order.total ||
-          0,
-
-        deliveryFee:
-          order.deliveryFee || 0,
-
-        serviceFee:
-          order.serviceFee || 0,
-
-        speedFee:
-          order.speedFee || 0,
-
-        upstairsFee:
-          order.upstairsFee || 0,
+        total: customerOrderSummary.total,
+        serviceSubtotal: customerOrderSummary.serviceSubtotal,
+        customerPayableTotal: customerOrderSummary.customerPayableTotal,
+        actualPaidAmount: customerOrderSummary.actualPaidAmount,
+        deliveryFee: customerOrderSummary.deliveryFee,
+        serviceFee: customerOrderSummary.serviceFee,
+        speedFee: customerOrderSummary.speedFee,
+        upstairsFee: customerOrderSummary.upstairsFee,
 
         itemSize:
           normalizeItemSize(order.itemSize),
@@ -43932,8 +43930,7 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
           order.itemSizeLabel ||
           getItemSizePricing(order.itemSize).itemSizeLabel,
 
-        itemSizeFee:
-          Number(order.itemSizeFee || 0),
+        itemSizeFee: customerDisplayMoney(order.itemSizeFee),
 
         itemSizeReviewStatus:
           order.itemSizeReviewStatus || 'not_required',
@@ -43944,20 +43941,15 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
         weatherLabel:
           order.weatherLabel || '',
 
-        weatherFee:
-          Number(order.weatherFee || 0),
+        weatherFee: customerDisplayMoney(order.weatherFee),
 
-        dynamicPricingFee:
-          Number(order.dynamicPricingFee || 0),
+        dynamicPricingFee: customerDisplayMoney(order.dynamicPricingFee),
 
-        waitingFee:
-          Number(order.waitingFee || 0),
+        waitingFee: customerDisplayMoney(order.waitingFee),
 
-        baseWaitingFee:
-          Number(order.baseWaitingFee || 0),
+        baseWaitingFee: customerDisplayMoney(order.baseWaitingFee),
 
-        operationalWaitingFee:
-          Number(order.operationalWaitingFee || 0),
+        operationalWaitingFee: customerDisplayMoney(order.operationalWaitingFee),
 
         pickupWaitingStartedAtMs:
           Number(order.pickupWaitingStartedAtMs || 0),
@@ -49772,6 +49764,9 @@ function normalizeCustomerTrackingStatus(status) {
   const safe = String(status || '').trim().toLowerCase();
   const aliases = {
     done:'completed',
+    canceled:'cancelled',
+    heading_to_pickup:'going_to_pickup',
+    heading_to_dropoff:'going_to_dropoff',
     dispatching:'pending_dispatch',
     searching:'pending_dispatch',
     redispatching:'pending_dispatch',
@@ -49852,29 +49847,38 @@ function getCustomerTrackingCopy(order = {}, incident = null) {
     completed:['任務已完成','感謝使用 iUBee 跑腿。'],
     cancelled:['任務已取消','如需協助，請聯繫 iUBee 跑腿客服。'],
   };
+  const group=String(order.serviceGroup||order.serviceKey||order.serviceMode||'').trim().toLowerCase();
+  const singleSite=group==='queue'||order.singlePointTask===true;
+  const siteLabel=group==='queue'?'排隊地點':group==='buy'?'購買地點':['helper','custom'].includes(group)||singleSite?'任務地點':'取件地點';
+  if(!isDrive){
+    copy.accepted=['小U已接下任務',`小U正在準備前往${siteLabel}。`];
+    copy.going_to_pickup=[`小U正在前往${siteLabel}`,'請保持聯絡方式暢通。'];
+    copy.arrived_pickup=[`小U已抵達${siteLabel}`,'依現場實際回報更新進度。'];
+    if(singleSite){for(const key of ['picked_up','going_to_dropoff','arrived_dropoff'])copy[key]=[group==='queue'?'排隊任務處理中':'現場任務處理中','依小U實際回報更新進度。'];}
+    else if(group==='buy')copy.picked_up=['小U已完成採買','準備配送至指定地點。'];
+  }
   const selected=copy[status] || (isDrive?['代駕狀態更新中','系統正在同步最新進度。']:['任務狀態更新中','系統正在同步最新進度。']);
   return { title:selected[0], description:selected[1] };
 }
 
-function getCustomerTrackingMoney(order = {}) {
-  const candidates = [
-    order.customerPayableTotal,
-    order.customerPayTotal,
-    order.customerPayAmount,
-    order.customerTotalWithAdvance,
-    order.payableTotal,
-    order.finalPayAmount,
-    order.total,
-    order.totalFee,
-    order.price,
-  ];
-  for (const value of candidates) {
-    const amount = Number(value);
+function customerDisplayMoney(...values) {
+  for (const value of values) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) return Math.round(value);
+    if (typeof value !== 'string') continue;
+    const raw = value.trim().replace(/^(?:NT\$|NTD|\$)\s*/i,'');
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(raw)) continue;
+    const amount = Number(raw.replace(/,/g,''));
     if (Number.isFinite(amount) && amount >= 0) return Math.round(amount);
   }
   return null;
 }
-
+function getCustomerTrackingMoney(order = {}) {
+  const direct = customerDisplayMoney(order.customerPayableTotal, order.customerPayTotal, order.customerPayAmount, order.customerTotalWithAdvance, order.payableTotal, order.finalPayAmount, order.total, order.totalFee, order.price);
+  if (direct !== null) return direct;
+  const subtotal = customerDisplayMoney(order.serviceSubtotal, order.serviceTotal);
+  const advance = customerDisplayMoney(order.advancePayment, order.advanceAmount, order.riderAdvanceAmount, order.estimatedGoodsAmount);
+  return subtotal !== null && advance !== null ? subtotal + advance : null;
+}
 
 const UBEE_CUSTOMER_LIVE_ETA_V1 = Object.freeze({
   version:'customer-live-eta-v1-20260909',
@@ -50500,7 +50504,7 @@ function getCustomerLocationHealth(order = {}, nowMs = Date.now()) {
   return getCustomerLiveEtaHealthV1(order, nowMs);
 }
 
-async function getCustomerActiveIncident(orderId) {
+async function getCustomerActiveIncident(orderId,strict=false) {
   try {
     const snap = await db.collection('dispatchIncidents')
       .where('orderId', '==', String(orderId || '').trim().toUpperCase())
@@ -50512,6 +50516,7 @@ async function getCustomerActiveIncident(orderId) {
       .sort((a,b) => Number(b.updatedAtMs || 0) - Number(a.updatedAtMs || 0))[0] || null;
   } catch (error) {
     console.warn('⚠️ 客戶追蹤讀取異常案件失敗（不影響訂單追蹤）：', error?.message || error);
+    if(strict)throw error;
     return null;
   }
 }
@@ -50595,7 +50600,7 @@ function buildCustomerTrackingPayload(order = {}, incident = null, nowMs = Date.
       Number(order.trackingUpdatedAtMs || 0) ||
       dispatchIncidentTimeMs(order.statusTimes?.[status]) ||
       dispatchIncidentTimeMs(order.updatedAt) ||
-      nowMs,
+      0,
   };
 }
 
@@ -50623,6 +50628,8 @@ function sanitizeCustomerOrderForApi(order = {}) {
   const riderCurrentLng = Number(
     order.riderCurrentLng ?? order.riderCurrentLocation?.lng
   );
+  const money = customerDisplayMoney;
+  const minutes=v=>v!==null&&v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0?Number(v):null;
   return {
     id: String(order.id || ''),
     status: String(order.status || ''),
@@ -50647,7 +50654,9 @@ function sanitizeCustomerOrderForApi(order = {}) {
     riderRatingTags: Array.isArray(order.riderRating?.tags) ? order.riderRating.tags.slice(0, 6) : [],
     riderRatingComment: String(order.riderRating?.comment || '').slice(0, 300),
     riderRatedAtMs: customerOrderApiTimeMs(order.riderRating?.createdAtMs || order.riderRatedAtMs || order.riderRating?.createdAt),
+    serviceKey: String(order.serviceKey || ''),
     serviceGroup: String(order.serviceGroup || ''),
+    driveVehicle: order.driveVehicle&&typeof order.driveVehicle==='object'?normalizeDriveVehicleInput(order.driveVehicle):null,
     serviceType: String(order.serviceType || 'UBee 跑腿任務'),
     serviceCategory: String(order.serviceCategory || ''),
     serviceMode: String(order.serviceMode || ''),
@@ -50685,21 +50694,23 @@ function sanitizeCustomerOrderForApi(order = {}) {
     shoppingItems: Array.isArray(order.shoppingItems) ? order.shoppingItems.slice(0, 50) : [],
     paymentMethod: String(order.paymentMethod || ''),
     paymentStatus: String(order.paymentStatus || ''),
-    total: Number(order.total || 0),
-    serviceSubtotal: Number(order.serviceSubtotal || order.serviceTotal || 0),
-    customerPayableTotal: Number(
-      order.customerPayableTotal ?? order.payableTotal ?? order.total ?? 0
-    ),
-    deliveryFee: Number(order.deliveryFee || 0),
-    serviceFee: Number(order.serviceFee || 0),
-    speedFee: Number(order.speedFee || 0),
-    upstairsFee: Number(order.upstairsFee || 0),
-    itemSizeFee: Number(order.itemSizeFee || 0),
-    dynamicPricingFee: Number(order.dynamicPricingFee || 0),
-    waitingFee: Number(order.waitingFee || 0),
-    advancePayment: Number(
-      order.advancePayment || order.riderAdvanceAmount || order.estimatedGoodsAmount || 0
-    ),
+    total: money(order.total),
+    serviceSubtotal: money(order.serviceSubtotal, order.serviceTotal),
+    customerPayableTotal: getCustomerTrackingMoney(order),
+    actualPaidAmount: money(order.actualPaidAmount, order.paidAmount, order.receivedAmount),
+    actualAdvancePayment: money(order.actualAdvancePayment, order.actualPurchaseAmount),
+    arrivedPickupAtMs: getDispatchOrderStatusAtMs(order, 'arrived_pickup'),
+    pickedUpAtMs: getDispatchOrderStatusAtMs(order, 'picked_up'),
+    arrivedDropoffAtMs: getDispatchOrderStatusAtMs(order, 'arrived_dropoff'),
+    statusTimes: order.statusTimes && typeof order.statusTimes === 'object' ? Object.fromEntries(Object.entries(order.statusTimes).map(([key,value])=>[key,customerOrderApiTimeMs(value)])) : {},
+    deliveryFee: money(order.deliveryFee),
+    serviceFee: money(order.serviceFee),
+    speedFee: money(order.speedFee),
+    upstairsFee: money(order.upstairsFee),
+    itemSizeFee: money(order.itemSizeFee),
+    dynamicPricingFee: money(order.dynamicPricingFee),
+    waitingFee: money(order.waitingFee),
+    advancePayment: money(order.advancePayment, order.advanceAmount, order.riderAdvanceAmount, order.estimatedGoodsAmount),
     riderCurrentLat: Number.isFinite(riderCurrentLat) ? riderCurrentLat : null,
     riderCurrentLng: Number.isFinite(riderCurrentLng) ? riderCurrentLng : null,
     riderCurrentLocation: order.riderCurrentLocation || null,
@@ -50709,19 +50720,19 @@ function sanitizeCustomerOrderForApi(order = {}) {
     riderLocationAccuracy: order.riderLocationAccuracy ?? null,
     customerLiveEtaTarget: String(order.customerLiveEtaTarget || ''),
     customerLiveEtaTargetLabel: String(order.customerLiveEtaTargetLabel || ''),
-    customerLiveEtaMinutes: Number.isFinite(Number(order.customerLiveEtaMinutes)) ? Number(order.customerLiveEtaMinutes) : null,
+    customerLiveEtaMinutes: minutes(order.customerLiveEtaMinutes),
     customerLiveEtaAtMs: Number(order.customerLiveEtaAtMs || 0),
     customerLiveEtaDistanceText: String(order.customerLiveEtaDistanceText || ''),
     customerLiveEtaUpdatedAtMs: Number(order.customerLiveEtaUpdatedAtMs || 0),
     etaText: String(order.etaText || ''),
-    etaMinutes: Number.isFinite(Number(order.etaMinutes)) ? Number(order.etaMinutes) : null,
+    etaMinutes: minutes(order.etaMinutes),
 
     // Final Delivery ETA：列表、明細、進行中任務共用同一份後端時間窗。
     customerFinalEtaVersion: String(order.customerFinalEtaVersion || ''),
     customerFinalEtaAvailable: order.customerFinalEtaAvailable === true,
     customerFinalEtaPhase: String(order.customerFinalEtaPhase || ''),
-    customerFinalEtaMinMinutes: Number.isFinite(Number(order.customerFinalEtaMinMinutes)) ? Number(order.customerFinalEtaMinMinutes) : null,
-    customerFinalEtaMaxMinutes: Number.isFinite(Number(order.customerFinalEtaMaxMinutes)) ? Number(order.customerFinalEtaMaxMinutes) : null,
+    customerFinalEtaMinMinutes: minutes(order.customerFinalEtaMinMinutes),
+    customerFinalEtaMaxMinutes: minutes(order.customerFinalEtaMaxMinutes),
     customerFinalEtaStartAtMs: Number(order.customerFinalEtaStartAtMs || 0),
     customerFinalEtaEndAtMs: Number(order.customerFinalEtaEndAtMs || 0),
     customerFinalEtaUpdatedAtMs: Number(order.customerFinalEtaUpdatedAtMs || 0),
@@ -50732,12 +50743,14 @@ function sanitizeCustomerOrderForApi(order = {}) {
     stackRole: String(order.stackRole || '').trim().toUpperCase(),
     stackState: String(order.stackState || '').trim().toLowerCase(),
     stackWaitingAhead: String(order.stackRole || '').trim().toUpperCase() === 'QUEUED',
-    stackQueuedEtaMinutes: Number.isFinite(Number(order.stackQueuedEtaMinutes)) ? Number(order.stackQueuedEtaMinutes) : null,
+    stackQueuedEtaMinutes: minutes(order.stackQueuedEtaMinutes),
     stackQueuedEtaAtMs: Number(order.stackQueuedEtaAtMs || 0),
     stackQueuedEtaUpdatedAtMs: Number(order.stackQueuedEtaUpdatedAtMs || 0),
 
     createdAtMs: customerOrderApiTimeMs(order.createdAtMs || order.createdAt),
     updatedAtMs: customerOrderApiTimeMs(order.updatedAtMs || order.updatedAt),
+    completedAtMs: customerOrderApiTimeMs(order.completedAtMs || order.completedAt || order.statusTimes?.completed || order.statusTimes?.done),
+    acceptedAtMs: customerOrderApiTimeMs(order.acceptedAtMs || order.acceptedAt || order.statusTimes?.accepted),
   };
 }
 
@@ -50757,8 +50770,9 @@ async function readIndexedCustomerHistory(customerId,limit,cursor,includeActive=
   try{
     const ordered=base.orderBy('createdAtMs','desc').orderBy(admin.firestore.FieldPath.documentId(),'desc');
     // orderBy omits missing fields: never silently drop legacy records.
-    const [all,covered,withStatus]=await Promise.all([base.count().get(),ordered.count().get(),base.orderBy('status').count().get()]);
-    if(all.data().count!==covered.data().count||all.data().count!==withStatus.data().count)return null;
+    const statuses=['pending_payment','pending_dispatch','pending_schedule','scheduled_reserved','scheduled_confirmed','accepted','going_to_pickup','arrived_pickup','picked_up','going_to_dropoff','arrived_dropoff','completed','done','cancelled','canceled','quote_only','draft_confirm','dispatching','searching','redispatching','going_pickup','to_pickup','heading_to_pickup','delivering','to_dropoff','heading_to_dropoff'];
+    const [all,covered,validTimes,validStatus]=await Promise.all([base.count().get(),ordered.count().get(),base.where('createdAtMs','>=',1).where('createdAtMs','<=',Number.MAX_SAFE_INTEGER).count().get(),base.where('status','in',statuses).count().get()]);
+    if([covered,validTimes,validStatus].some(v=>v.data().count!==all.data().count))return null;
     let query=ordered;
     if(cursor){let c;try{c=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'));}catch(_){return null;}if(!Array.isArray(c)||c.length!==2||!Number.isFinite(c[0])||typeof c[1]!=='string'||!c[1]||c[1].includes('/'))return null;query=query.startAfter(c[0],c[1]);}
     const [snapshot,stats,active]=await Promise.all([query.limit(limit+1).get(),base.where('status','not-in',['cancelled','canceled','quote_only','draft_confirm']).count().get(),includeActive?base.where('status','not-in',['completed','done','cancelled','canceled']).get():Promise.resolve(null)]);
@@ -50799,10 +50813,10 @@ app.get('/api/customer/orders/:orderId/tracking', requireCustomerAuth, async (re
     if (!isSameCustomerUserId(order, requestUserId)) {
       return res.status(403).json({ success:false, error:'此訂單只能由原本下單的客人查詢' });
     }
-    const incident = await getCustomerActiveIncident(orderId);
+    let incident=null,incidentChecked=false;try{incident=await getCustomerActiveIncident(orderId,true);incidentChecked=true;}catch(_){}
     return res.json({
       success:true,
-      tracking:buildCustomerTrackingPayload(order, incident, Date.now()),
+      tracking:{...buildCustomerTrackingPayload(order, incident, Date.now()),incidentChecked},
     });
   } catch (error) {
     console.error('❌ 讀取客戶即時追蹤摘要失敗：', error);
@@ -51311,8 +51325,9 @@ function normalizeCustomerOrderDraft(input = {}) {
 
   const shoppingItems = Array.isArray(input.shoppingItems)
     ? input.shoppingItems.slice(0, 20).map(item => ({
-        name: cleanText(item?.name || '', 80),
-        quantity: cleanText(item?.quantity || '1', 12),
+        name: cleanText(item?.name || '', 100),
+        quantity: cleanText(item?.quantity || '', 40),
+        specification: cleanLongText(item?.specification || '',140),
         budget: cleanText(item?.budget || '', 20),
         replacementPolicy: CUSTOMER_ORDER_DRAFT_REPLACEMENT_POLICIES.has(String(item?.replacementPolicy || '').toLowerCase())
           ? String(item.replacementPolicy).toLowerCase()
@@ -51364,13 +51379,8 @@ function normalizeCustomerOrderDraft(input = {}) {
     upstairsOption: cleanText(input.upstairsOption || 'none', 30),
     itemSize: cleanText(input.itemSize || '', 40),
     shoppingItems,
-    ...(groupRaw==='buy'&&input.purchaseDetails&&typeof input.purchaseDetails==='object'?{purchaseDetails:{
-      productName:cleanText(input.purchaseDetails.productName||'',100),
-      quantity:cleanText(input.purchaseDetails.quantity||'',40),
-      specification:cleanText(input.purchaseDetails.specification||'',140),
-      outOfStockAction:['contact_customer','similar_item','skip_item'].includes(input.purchaseDetails.outOfStockAction)?input.purchaseDetails.outOfStockAction:'contact_customer',
-      additionalNote:cleanLongText(input.purchaseDetails.additionalNote||'',220)
-    }}:{}),
+    ...(input.taskDetails&&typeof input.taskDetails==='object'?{taskDetails:{...buildCanonicalTaskRequirementDetails(input.taskDetails),pickupCode:cleanText(input.taskDetails.pickupCode||'',80),pickupPaid:['paid','unpaid','unknown'].includes(input.taskDetails.pickupPaid)?input.taskDetails.pickupPaid:'unknown',queuePurpose:cleanText(input.taskDetails.queuePurpose||'',120),queueHandoff:cleanLongText(input.taskDetails.queueHandoff||'',200)}}:{}),
+    ...(groupRaw==='buy'&&input.purchaseDetails&&typeof input.purchaseDetails==='object'?{purchaseDetails:normalizePurchaseDetailsInput(input.purchaseDetails,input.shoppingItems)}:{}),
     ...(groupRaw==='drive'&&input.driveVehicle&&typeof input.driveVehicle==='object'?{driveVehicle:{
       plate:cleanText(input.driveVehicle.plate||'',20).toUpperCase(),
       makeModel:cleanText(input.driveVehicle.makeModel||'',100),
