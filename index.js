@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// UBee Customer V1.7.0 RC6.3 HF4.9.4 — Customer Logic Consolidation & Stability HF2 (TEST CANDIDATE)
+// iUBee Customer V1.8.0 RC1 — Complete Brand Identity Transition (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-hf2-universal-task-submission-test';
+const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-brand-transition-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -5538,7 +5538,7 @@ async function requireCustomerIdentity(req, res, next) {
     return res.status(403).json({
       success: false,
       code: 'CUSTOMER_IDENTITY_REQUIRED',
-      message: '完成實名認證後即可送出 UBee 跑腿任務。',
+      message: '完成實名認證後即可送出 iUBee 跑腿任務。',
       identityVerification: normalizeCustomerIdentityVerification(
         account.identityVerification
       ),
@@ -5558,7 +5558,7 @@ async function requireCustomerIdentity(req, res, next) {
 async function startCustomerMoicaIdentityVerification({ customerId, account }) {
   if (!CUSTOMER_IDENTITY.providerEnabled) {
     throw customerAuthError(
-      '行動自然人憑證介接尚未開通。UBee 完成內政部測試環境申請後即可啟用。',
+      '行動自然人憑證介接尚未開通。iUBee 完成內政部測試環境申請後即可啟用。',
       503,
       'CUSTOMER_IDENTITY_PROVIDER_NOT_READY'
     );
@@ -5803,7 +5803,7 @@ app.post('/api/customer-auth/login', async (req, res) => {
     const nowMs = Date.now();
     const account = record.account;
     if (String(account.status || 'active') !== 'active') {
-      throw customerAuthError('此帳號目前無法登入，請聯繫 UBee 客服。', 403, 'CUSTOMER_ACCOUNT_UNAVAILABLE');
+      throw customerAuthError('此帳號目前無法登入，請聯繫 iUBee 客服。', 403, 'CUSTOMER_ACCOUNT_UNAVAILABLE');
     }
     if (Number(account.lockedUntilMs || 0) > nowMs) {
       const minutes = Math.max(1, Math.ceil((Number(account.lockedUntilMs) - nowMs) / 60000));
@@ -6027,7 +6027,7 @@ app.post('/api/customer-auth/password-reset/complete', async (req, res) => {
     return res.json({
       success: true,
       reset: true,
-      message: '密碼已重設完成，請使用新密碼重新登入 UBee。',
+      message: '密碼已重設完成，請使用新密碼重新登入 iUBee。',
     });
   } catch (error) {
     return sendCustomerAuthError(res, error);
@@ -6041,7 +6041,7 @@ app.get('/api/customer-auth/me', customerAuthOptional, (req, res) => {
       success: false,
       authenticated: false,
       code: 'CUSTOMER_LOGIN_REQUIRED',
-      message: '尚未登入 UBee 會員帳號。',
+      message: '尚未登入 iUBee 會員帳號。',
     });
   }
   return res.json({
@@ -6177,7 +6177,7 @@ app.post('/api/customer-identity/start', requireCustomerAuth, async (req, res) =
         alreadyVerified: true,
         identityVerified: true,
         identityVerification: current,
-        message: '此 UBee 帳號已完成實名認證。',
+        message: '此 iUBee 帳號已完成實名認證。',
       });
     }
 
@@ -7928,7 +7928,7 @@ app.post('/api/customer/push-subscription', requireCustomerAuth, async (req, res
       success: true,
       enabled: true,
       subscriptionId,
-      message: 'UBee 訂單進度通知已開啟。',
+      message: 'iUBee 訂單進度通知已開啟。',
     });
   } catch (error) {
     console.error('❌ 儲存客戶 Web Push subscription 失敗：', error);
@@ -7965,7 +7965,7 @@ app.delete('/api/customer/push-subscription', requireCustomerAuth, async (req, r
     return res.json({
       success: true,
       enabled: false,
-      message: '這台裝置的 UBee 訂單通知已關閉。',
+      message: '這台裝置的 iUBee 訂單通知已關閉。',
     });
   } catch (error) {
     console.error('❌ 刪除客戶 Web Push subscription 失敗：', error);
@@ -8131,14 +8131,15 @@ function buildCustomerNotificationId(customerId, eventKey, revision = '1') {
     .slice(0, 40);
 }
 
+function customerBrandDisplayV18(value){return String(value??'').replace(/(^|[^A-Za-z0-9_./@-])UBee(?=$|[^A-Za-z0-9_./@-])/g,'$1iUBee');}
 function customerNotificationApiPayload(doc) {
   const data = doc?.data ? (doc.data() || {}) : (doc || {});
   return {
     notificationId: cleanText(data.notificationId || data.id || doc?.id || '', 80),
     type: cleanText(data.type || 'system', 80) || 'system',
     category: cleanText(data.category || (data.type === 'order_update' ? '任務通知' : '系統公告'), 80),
-    title: cleanText(data.title || 'UBee 通知', 160) || 'UBee 通知',
-    message: cleanText(data.message || data.body || '', 2000),
+    title: cleanText(customerBrandDisplayV18(data.title || 'iUBee 通知'), 160) || 'iUBee 通知',
+    message: cleanText(customerBrandDisplayV18(data.message || data.body || ''), 2000),
     orderId: cleanText(data.orderId || data.metadata?.orderId || '', 80).toUpperCase(),
     status: cleanText(data.status || '', 80),
     actionType: cleanText(data.actionType || '', 80),
@@ -8216,7 +8217,7 @@ function customerPushJobRef(customerId,notificationId){
 function buildCustomerInboxPushPayload(notification){
   const notificationId=notification.notificationId||notification.id,orderId=notification.orderId||'';
   const deepLink=orderId&&notification.actionType==='order'?`/order.html?orderId=${encodeURIComponent(orderId)}&source=notification`:`/order.html?action=notifications&notificationId=${encodeURIComponent(notificationId)}&source=push`;
-  return {title:notification.title||'UBee 跑腿',body:'你有一則新的 UBee 通知，請開啟用戶端查看。',type:'UBEE_CUSTOMER_INBOX',category:notification.category||'系統公告',notificationId,orderId,tag:`ubee-customer-inbox-${notificationId}`,url:deepLink,deepLink,icon:'/ubee-customer-icon-192.png',badge:'/ubee-customer-icon-192.png'};
+  return {title:customerBrandDisplayV18(notification.title||'iUBee 跑腿').slice(0,160),body:'你有一則新的 iUBee 通知，請開啟用戶端查看。',type:'UBEE_CUSTOMER_INBOX',category:notification.category||'系統公告',notificationId,orderId,tag:`ubee-customer-inbox-${notificationId}`,url:deepLink,deepLink,icon:'/ubee-customer-icon-192.png',badge:'/ubee-customer-icon-192.png'};
 }
 function enqueueCustomerPush(tx,customerId,notificationId,account,payload,ttlSeconds){
   const now=Date.now();
@@ -8321,7 +8322,7 @@ async function createCustomerInboxNotification(customerId, payload = {}) {
     revision,
     type:cleanText(payload.type || 'system', 80) || 'system',
     category:cleanText(payload.category || '系統公告', 80) || '系統公告',
-    title:cleanText(payload.title || 'UBee 通知', 160) || 'UBee 通知',
+    title:cleanText(payload.title || 'iUBee 通知', 160) || 'iUBee 通知',
     message:cleanText(payload.message || payload.body || '', 2000),
     orderId:cleanText(payload.orderId || payload.metadata?.orderId || '', 80).toUpperCase(),
     status:cleanText(payload.status || '', 80),
@@ -18502,7 +18503,7 @@ async function notifySelfOrderGuardCustomerOrder(order = {}, account = {}) {
   if (!riderMatch) return { matched:false };
 
   const riderDocId = String(riderMatch.riderDoc.id || '').trim();
-  const message = `你可以正常使用 UBee 客戶端下單，但依平台規則不能承接自己建立的訂單。任務 ${orderId} 已自動從你的待接任務與派單通知中排除，請等待同縣市其他小U承接。`;
+  const message = `你可以正常使用 iUBee 客戶端下單，但依平台規則不能承接自己建立的訂單。任務 ${orderId} 已自動從你的待接任務與派單通知中排除，請等待同縣市其他小U承接。`;
 
   await Promise.allSettled([
     createCustomerInboxNotification(customerId, {
@@ -21838,10 +21839,10 @@ app.get('/download-app', (req, res) => {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#ffdf00">
-<title>安裝 UBee 跑腿</title>
+<title>安裝 iUBee 跑腿</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
-main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#ffdf00;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
+main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#000;color:#fff;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
 h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#555}a{overflow-wrap:anywhere}.cta{display:block;background:#151515;color:white;text-decoration:none;padding:16px 12px;border-radius:13px;font-size:17px;font-weight:700;margin:23px 0 12px}
 .secondary{display:block;border:1px solid #777;color:#151515;text-decoration:none;padding:13px 12px;border-radius:12px;font-size:15px;font-weight:650;margin:12px 0 23px}
 .instructions{text-align:left;background:#f5f5f5;padding:17px 20px;border-radius:12px;font-size:14px;line-height:1.8}.instructions ol{margin:8px 0 0;padding-left:24px}
@@ -21849,10 +21850,10 @@ h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#55
 </style>
 </head>
 <body><main>
-<div class="brand">UBee</div>
-<h1>安裝 UBee 跑腿</h1>
+<div class="brand"><span style="color:#ffcf00">i</span>UBee</div>
+<h1>安裝 iUBee 跑腿</h1>
 <p>你目前可能正在 LINE 內建瀏覽器。部分版本的 LINE 無法下載 iPhone 設定描述檔。</p>
-<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 UBee App</a>
+<a class="cta" href="/download-app?download=1&amp;openExternalBrowser=1">使用外部瀏覽器下載 iUBee App</a>
 <p class="note">此按鈕會嘗試請 LINE 開啟手機的預設瀏覽器，再進入 iPhone 描述檔下載流程。</p>
 <a class="secondary" href="/profiles/UBee-Customer.mobileconfig">已在 Safari？直接下載描述檔</a>
 <div class="instructions"><strong>如果按下去仍沒有「允許下載」：</strong>
@@ -21860,7 +21861,7 @@ h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#55
 <li>在 Safari 中點選上方「已在 Safari？直接下載描述檔」。</li>
 <li>iPhone 顯示下載提示後，按「允許」。</li>
 <li>打開「設定」→「已下載描述檔」，核對內容並完成安裝。</li></ol></div>
-<p class="help">如仍無法操作，可開啟 <a href="/install.html">原 UBee 安裝中心</a> 查看說明。</p>
+<p class="help">如仍無法操作，可開啟 <a href="/install.html">原 iUBee 安裝中心</a> 查看說明。</p>
 <p class="note">描述檔必須由你自行核對並授權安裝。這不是 App Store 原生 App 安裝。</p>
 </main></body></html>`);
 });
@@ -31565,7 +31566,7 @@ function validateOrderInput(data) {
   const detectedAdvancePayment = getDetectedAdvancePaymentAmountFromOrderInput(data);
 
   if (detectedAdvancePayment > MAX_ADVANCE_PAYMENT) {
-    errors.push('UBee 跑腿目前最高自動代墊上限為 NT$1,500；超過 NT$1,500 請先聯繫 UBee 跑腿客服人工確認。');
+    errors.push('iUBee 跑腿目前最高自動代墊上限為 NT$1,500；超過 NT$1,500 請先聯繫 iUBee 跑腿客服人工確認。');
   }
 
   const timingType =
@@ -31881,10 +31882,10 @@ async function forceCancelOrder(order, userId, reason = 'admin_force_cancel') {
 
 async function notifyForceCancel(order) {
   await notifyCustomer(order, createTextMessage(
-    `⚠️ UBee 訂單通知\n\n` +
-    `你的訂單已由 UBee 跑腿客服取消。\n\n` +
+    `⚠️ iUBee 訂單通知\n\n` +
+    `你的訂單已由 iUBee 跑腿客服取消。\n\n` +
     `訂單編號：${order.id}\n` +
-    `如有付款或退款問題，請聯繫 UBee 跑腿客服。`
+    `如有付款或退款問題，請聯繫 iUBee 跑腿客服。`
   ));
 }
 
@@ -32010,7 +32011,7 @@ function getCustomerNotificationText(messages) {
       if (text) return cleanLongText(text, 500);
     }
   }
-  return 'UBee 任務狀態已更新。';
+  return 'iUBee 任務狀態已更新。';
 }
 
 
@@ -32023,13 +32024,13 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
   const titleMap = isDrive ? {
     accepted:'小U已接下代駕任務', going_to_pickup:'小U正在前往車輛所在地', heading_to_pickup:'小U正在前往車輛所在地',
     arrived_pickup:'小U已抵達車輛所在地', picked_up:'代駕已開始', going_to_dropoff:'代駕進行中', heading_to_dropoff:'代駕進行中',
-    arrived_dropoff:'小U已抵達代駕目的地', completed:'UBee 代駕已完成', cancelled:'UBee 代駕已取消', canceled:'UBee 代駕已取消', pending_dispatch:'UBee 正在媒合代駕小U',
+    arrived_dropoff:'小U已抵達代駕目的地', completed:'iUBee 代駕已完成', cancelled:'iUBee 代駕已取消', canceled:'iUBee 代駕已取消', pending_dispatch:'iUBee 正在媒合代駕小U',
   } : {
     accepted: '小U已接下你的任務', going_to_pickup: '小U正在前往取件', arrived_pickup: '小U已抵達取件地點', picked_up: '小U已完成取件',
-    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'UBee 任務已完成', cancelled: 'UBee 任務已取消', canceled: 'UBee 任務已取消', pending_dispatch: 'UBee 正在媒合附近小U',
+    going_to_dropoff: '小U正在配送', arrived_dropoff: '小U已抵達送達地點', completed: 'iUBee 任務已完成', cancelled: 'iUBee 任務已取消', canceled: 'iUBee 任務已取消', pending_dispatch: 'iUBee 正在媒合附近小U',
   };
 
-  const rawMessage = getCustomerNotificationText(messages)
+  const rawMessage = customerBrandDisplayV18(getCustomerNotificationText(messages))
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -32037,12 +32038,12 @@ function getCustomerWebPushCopy(order = {}, messages = []) {
     ? rawMessage.slice(0, 180)
     : orderId
       ? `訂單 ${orderId} 有新的進度。`
-      : '你的 UBee 任務有新的進度。';
+      : '你的 iUBee 任務有新的進度。';
 
   const url = `/order.html?source=push&orderId=${encodeURIComponent(orderId)}`;
 
   return {
-    title: titleMap[status] || 'UBee 任務進度更新',
+    title: titleMap[status] || 'iUBee 任務進度更新',
     body,
     url,
     deepLink: url,
@@ -32080,7 +32081,7 @@ async function notifyCustomer(order, messages, operationId=null) {
     orderId,
     type:'order_update',
     category:'任務通知',
-    title:cleanText(pushCopy.title || 'UBee 任務通知', 160),
+    title:cleanText(pushCopy.title || 'iUBee 任務通知', 160),
     message:getCustomerNotificationText(messages),
     status:String(order?.status || ''),
     actionType:'order',
@@ -32110,7 +32111,7 @@ async function notifyCustomer(order, messages, operationId=null) {
       updatedAtMs:nowMs,
       updatedAt:admin.firestore.FieldValue.serverTimestamp(),
     }, { merge:true });
-    enqueueCustomerPush(transaction,customerId,inboxRef.id,accountDoc.data()||{},{...pushCopy,body:'你的 UBee 任務有新的進度，請開啟用戶端查看。'},3600);
+    enqueueCustomerPush(transaction,customerId,inboxRef.id,accountDoc.data()||{},{...pushCopy,body:'你的 iUBee 任務有新的進度，請開啟用戶端查看。'},3600);
     return true;
   });
 
@@ -35988,7 +35989,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
     if (!isDriveTask && advancePayment > MAX_ADVANCE_PAYMENT) {
       return res.status(400).json({
         success: false,
-        error: '代墊款項超過 NT$1,500，請先聯繫 UBee 跑腿客服人工確認。',
+        error: '代墊款項超過 NT$1,500，請先聯繫 iUBee 跑腿客服人工確認。',
       });
     }
 
@@ -36000,7 +36001,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       return res.status(409).json({
         success: false,
         code: 'UPSTAIRS_MANUAL_REVIEW_REQUIRED',
-        error: '重物／大量物品需由 UBee 跑腿客服人工確認後再報價。',
+        error: '重物／大量物品需由 iUBee 跑腿客服人工確認後再報價。',
       });
     }
 
@@ -36491,7 +36492,7 @@ function getSafeGoogleAddressApiError(data, fallback) {
 
   if (status === 'REQUEST_DENIED') {
     console.error('❌ Google 地址 API REQUEST_DENIED：', data?.error_message || status);
-    return '地址服務設定異常，請聯繫 UBee 客服。';
+    return '地址服務設定異常，請聯繫 iUBee 客服。';
   }
 
   if (status === 'OVER_QUERY_LIMIT') {
@@ -38925,7 +38926,7 @@ app.post('/api/merchant/v3/orders/:orderId/cancel', merchantAuthMiddleware, asyn
 
       if (!cancellableStatuses.has(currentStatus)) {
         const error = new Error(
-          '此訂單已進入小U接單或配送流程，請聯繫 UBee 協助。'
+          '此訂單已進入小U接單或配送流程，請聯繫 iUBee 協助。'
         );
         error.statusCode = 409;
         error.code = 'MERCHANT_ORDER_NOT_CANCELLABLE';
@@ -39506,7 +39507,7 @@ async function verifyStoreDiscoveryForOrder(rawStoreDiscovery) {
       ok: false,
       statusCode: 409,
       code: 'STORE_PURCHASE_DISABLED',
-      message: '此店家目前暫停接受 UBee 代買委託。',
+      message: '此店家目前暫停接受 iUBee 代買委託。',
     };
   }
 
@@ -39736,7 +39737,7 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
   if (queueMinutes > PRICING.maxQuoteTimeMinutes) {
     return res.status(400).json({
       success: false,
-      error: `排隊時間超過 ${PRICING.maxQuoteTimeMinutes} 分鐘，建議改由 UBee 跑腿客服協助確認費用。`,
+      error: `排隊時間超過 ${PRICING.maxQuoteTimeMinutes} 分鐘，建議改由 iUBee 跑腿客服協助確認費用。`,
     });
   }
 
@@ -39946,7 +39947,7 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
     if (advancePayment > MAX_ADVANCE_PAYMENT) {
       return res.status(400).json({
         success: false,
-        error: '代墊款項超過 NT$1,500，請先聯繫 UBee 跑腿客服人工確認。',
+        error: '代墊款項超過 NT$1,500，請先聯繫 iUBee 跑腿客服人工確認。',
       });
     }
 
@@ -44192,7 +44193,7 @@ function getPostPickupCancelPublicFieldsV1(order={}) {
 }
 
 function buildPostPickupCancelPaymentMessageV1(orderId, fee) {
-  return `UBee 跑腿｜取件後取消費通知\n訂單 ${orderId} 已提出取消申請，物品交接仍由平台協調。\n應付取消費 NT$${fee}。請於 10 分鐘內使用街口支付：${UBEE_POST_PICKUP_CANCEL_JKOPAY}，並在付款備註註明訂單編號。\n付款不會自動核銷，請保留交易明細，待平台確認後才會顯示已付款。`;
+  return `iUBee 跑腿｜取件後取消費通知\n訂單 ${orderId} 已提出取消申請，物品交接仍由平台協調。\n應付取消費 NT$${fee}。請於 10 分鐘內使用街口支付：${UBEE_POST_PICKUP_CANCEL_JKOPAY}，並在付款備註註明訂單編號。\n付款不會自動核銷，請保留交易明細，待平台確認後才會顯示已付款。`;
 }
 
 function isCustomerOrderCancellableStatusV1(status){
@@ -44807,7 +44808,7 @@ app.post('/cancel-order', requireCustomerAuth, async (req,res)=>{
     const map={
       ORDER_NOT_FOUND:[404,'訂單不存在。'],
       NOT_ORDER_OWNER:[403,'此訂單只能由原本下單的客人取消。'],
-      CUSTOMER_CANCEL_CUSTODY_LOCK:[409,'任務已進入後續配送階段，目前無法自行取消。請聯繫 UBee 客服。'],
+      CUSTOMER_CANCEL_CUSTODY_LOCK:[409,'任務已進入後續配送階段，目前無法自行取消。請聯繫 iUBee 客服。'],
       POST_PICKUP_ALREADY_REQUESTED:[409,'已提出取件後取消申請，請查看訂單付款與交接資訊。'],
       POST_PICKUP_POLICY_NOT_READY:[409,'取件後取消規則尚未正式開放或無法確認計價距離，請聯繫客服。'],
       CANCELLATION_QUOTE_CHANGED:[409,'取消費或任務狀態已變更，請重新確認費用後再提出申請。'],
@@ -49794,7 +49795,7 @@ function getCustomerTrackingCopy(order = {}, incident = null) {
   const status = normalizeCustomerTrackingStatus(order.status);
   const isDrive = String(order.serviceKey || order.serviceMode || '').trim().toLowerCase()==='drive' || String(order.serviceType || '').includes('代駕');
   if (incident) {
-    return { title:'UBee 正在協助處理異常', description:incident.typeLabel || incident.title || '調度中心已介入處理，訂單資料會持續保留。' };
+    return { title:'iUBee 正在協助處理異常', description:incident.typeLabel || incident.title || '調度中心已介入處理，訂單資料會持續保留。' };
   }
   const copy = isDrive ? {
     draft_confirm:['代駕資料確認中','系統正在確認本次代駕資料。'],
@@ -49809,8 +49810,8 @@ function getCustomerTrackingCopy(order = {}, incident = null) {
     picked_up:['代駕已開始','車輛交接完成，代駕正式開始。'],
     going_to_dropoff:['代駕進行中','系統會持續更新抵達代駕目的地的時間。'],
     arrived_dropoff:['小U已抵達代駕目的地','請準備完成交車。'],
-    completed:['代駕已完成','感謝使用 UBee 代駕。'],
-    cancelled:['代駕已取消','如需協助，請聯繫 UBee 跑腿客服。'],
+    completed:['代駕已完成','感謝使用 iUBee 代駕。'],
+    cancelled:['代駕已取消','如需協助，請聯繫 iUBee 跑腿客服。'],
   } : {
     draft_confirm:['任務資料確認中','系統正在確認本次任務資料。'],
     pending_payment:['等待確認現金單','確認後系統會開始媒合附近的小U。'],
@@ -49827,8 +49828,8 @@ function getCustomerTrackingCopy(order = {}, incident = null) {
     picked_up:['小U已完成取件','任務進入配送階段。'],
     going_to_dropoff:['小U正在前往送達地點','系統會持續更新剩餘路程。'],
     arrived_dropoff:['小U已抵達送達地點','請準備完成交付。'],
-    completed:['任務已完成','感謝使用 UBee 跑腿。'],
-    cancelled:['任務已取消','如需協助，請聯繫 UBee 跑腿客服。'],
+    completed:['任務已完成','感謝使用 iUBee 跑腿。'],
+    cancelled:['任務已取消','如需協助，請聯繫 iUBee 跑腿客服。'],
   };
   const selected=copy[status] || (isDrive?['代駕狀態更新中','系統正在同步最新進度。']:['任務狀態更新中','系統正在同步最新進度。']);
   return { title:selected[0], description:selected[1] };
@@ -51500,7 +51501,7 @@ async function runCustomerCashDispatchJob(orderId){
     let notificationError=null;
     if(!job.notificationDone){
       try{const total=getOrderCustomerPayableTotal(latest),scheduled=latest.status==='pending_schedule';
-      await notifyCustomer(latest,createTextMessage(scheduled?`📅 UBee 預約需求已建立\n預約時間：${latest.scheduleLabel||'-'}\n預計收取 NT$${total}。`:`你已選擇付款方式：現金付款\n預計收取 NT$${total}。`),'cash-confirm-'+orderId);
+      await notifyCustomer(latest,createTextMessage(scheduled?`📅 iUBee 預約需求已建立\n預約時間：${latest.scheduleLabel||'-'}\n預計收取 NT$${total}。`:`你已選擇付款方式：現金付款\n預計收取 NT$${total}。`),'cash-confirm-'+orderId);
       if(!await checkpoint({notificationDone:true}))return;}catch(error){notificationError=error;}
     }
     if(dispatchError)throw dispatchError;
