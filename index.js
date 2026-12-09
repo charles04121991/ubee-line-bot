@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// iUBee Customer V1.8.0 RC1 — Complete Brand Identity Transition (TEST CANDIDATE)
+// iUBee Customer V1.8.0 RC1-HF2 — Brand Typography Hotfix (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-brand-transition-test';
+const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf2-brand-typography-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -21842,7 +21842,7 @@ app.get('/download-app', (req, res) => {
 <title>安裝 iUBee 跑腿</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
-main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:#000;color:#fff;border-radius:22px;font-size:46px;font-weight:900;padding:30px 12px;letter-spacing:-1px}
+main{max-width:460px;margin:0 auto;padding:40px 24px 64px;text-align:center}.brand{background:transparent;color:#111111;font-size:46px;font-weight:900;padding:0;letter-spacing:-1px}.brand span{color:#ffcf00}
 h1{margin:28px 0 10px;font-size:25px}p{font-size:15px;line-height:1.75;color:#555}a{overflow-wrap:anywhere}.cta{display:block;background:#151515;color:white;text-decoration:none;padding:16px 12px;border-radius:13px;font-size:17px;font-weight:700;margin:23px 0 12px}
 .secondary{display:block;border:1px solid #777;color:#151515;text-decoration:none;padding:13px 12px;border-radius:12px;font-size:15px;font-weight:650;margin:12px 0 23px}
 .instructions{text-align:left;background:#f5f5f5;padding:17px 20px;border-radius:12px;font-size:14px;line-height:1.8}.instructions ol{margin:8px 0 0;padding-left:24px}
