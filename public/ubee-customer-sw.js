@@ -1,9 +1,9 @@
-/* iUBee Customer V1.8.0 RC1-HF2 — Brand Typography Hotfix | Customer SW HF1 (test candidate)
+/* iUBee Customer V1.8.0 RC1-HF3 — Light Theme Consolidation Hotfix | Customer SW HF1 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf2-brand-typography-test';
+const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf3-light-theme-test';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
 const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
 const ORDER_PATH = '/order.html';
@@ -48,7 +48,7 @@ function clickRoute(data) {
   return null;
 }
 function offlineResponse() {
-  return new Response('<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iUBee｜連線中斷</title><style>body{font:17px system-ui,sans-serif;padding:28px;line-height:1.7;color:#111}a{color:#111}</style><h1>目前無法連線</h1><p>請確認網路連線後再開啟 iUBee。此頁無法建立訂單、估價或確認任務。</p><p>若剛才已送出訂單，請恢復連線後先查看訂單狀態，避免重複下單。</p><a href="/order.html">重新開啟 iUBee</a></html>', {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+  return new Response('<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="theme-color" content="#ffffff"><title>iUBee｜連線中斷</title><style>body{font:17px system-ui,sans-serif;padding:28px;line-height:1.7;color:#111}a{color:#111}</style><h1>目前無法連線</h1><p>請確認網路連線後再開啟 iUBee。此頁無法建立訂單、估價或確認任務。</p><p>若剛才已送出訂單，請恢復連線後先查看訂單狀態，避免重複下單。</p><a href="/order.html">重新開啟 iUBee</a></html>', {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 // No skipWaiting or clients.claim: the browser activates updates after old clients close.
 self.addEventListener('activate', event => {
