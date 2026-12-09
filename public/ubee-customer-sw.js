@@ -1,9 +1,9 @@
-/* UBee Customer V1.7.2 RC4-HF2 — Universal Task Submission | Customer SW HF1 (test candidate)
+/* iUBee Customer V1.8.0 RC1 — Complete Brand Identity Transition | Customer SW HF1 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261208-customer-v1-7-2-rc4-hf2-universal-task-submission-test';
+const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-brand-transition-test';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
 const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
 const ORDER_PATH = '/order.html';
@@ -48,7 +48,7 @@ function clickRoute(data) {
   return null;
 }
 function offlineResponse() {
-  return new Response('<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>UBee｜連線中斷</title><style>body{font:17px system-ui,sans-serif;padding:28px;line-height:1.7;color:#111}a{color:#111}</style><h1>目前無法連線</h1><p>請確認網路連線後再開啟 UBee。此頁無法建立訂單、估價或確認任務。</p><p>若剛才已送出訂單，請恢復連線後先查看訂單狀態，避免重複下單。</p><a href="/order.html">重新開啟 UBee</a></html>', {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
+  return new Response('<!doctype html><html lang="zh-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iUBee｜連線中斷</title><style>body{font:17px system-ui,sans-serif;padding:28px;line-height:1.7;color:#111}a{color:#111}</style><h1>目前無法連線</h1><p>請確認網路連線後再開啟 iUBee。此頁無法建立訂單、估價或確認任務。</p><p>若剛才已送出訂單，請恢復連線後先查看訂單狀態，避免重複下單。</p><a href="/order.html">重新開啟 iUBee</a></html>', {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}});
 }
 // No skipWaiting or clients.claim: the browser activates updates after old clients close.
 self.addEventListener('activate', event => {
@@ -91,11 +91,11 @@ self.addEventListener('push', event => {
   if (!route) return;
   // A legacy root registration may still receive an existing customer subscription.
   // Only strictly recognized customer payloads are handled; no legacy subscription is deleted.
-  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0,160) : (route.kind === 'order' ? 'UBee 任務通知' : 'UBee 跑腿');
-  const body = route.kind === 'order' ? '你的 UBee 任務有新的進度，請開啟用戶端查看。' : '你有一則新的 UBee 通知，請開啟用戶端查看。';
+  const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().replace(/(^|[^A-Za-z0-9_./@-])UBee(?=$|[^A-Za-z0-9_./@-])/g,'$1iUBee').slice(0,160) : (route.kind === 'order' ? 'iUBee 任務通知' : 'iUBee 跑腿');
+  const body = route.kind === 'order' ? '你的 iUBee 任務有新的進度，請開啟用戶端查看。' : '你有一則新的 iUBee 通知，請開啟用戶端查看。';
   const tag = typeof data.tag === 'string' && /^ubee-customer-[A-Za-z0-9_-]{1,240}$/.test(data.tag) ? data.tag : (route.kind === 'notification' ? `ubee-customer-inbox-${route.notificationId}` : `ubee-customer-${route.orderId}-${cleanId(data.status,60) || route.notificationId || 'update'}`);
   event.waitUntil((async () => {
-    await self.registration.showNotification(title, {body,icon:ICON,badge:ICON,tag,renotify:false,data:{worker:'UBEE_CUSTOMER_SW',...route}});
+    await self.registration.showNotification(title, {body,icon:ICON+'?v=20261209-iubee-brand-v4',badge:ICON+'?v=20261209-iubee-brand-v4',tag,renotify:false,data:{worker:'UBEE_CUSTOMER_SW',...route}});
     if (SCOPED && typeof self.registration.setAppBadge === 'function') {
       try { await self.registration.setAppBadge(); } catch (_) {} // dot, not a fabricated unread count
     }
