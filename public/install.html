@@ -11,7 +11,7 @@
 <meta name="application-name" content="iUBee 跑腿">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest-order.json?v=20261209-customer-v1-8-0-rc1-hf3-light-theme-test">
+<link rel="manifest" href="/manifest-order.json?v=20261209-customer-v1-8-0-rc2-native-notification-center-test">
 <link rel="apple-touch-icon" href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4">
 <link rel="icon" type="image/png" sizes="192x192" href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4">
 <style>
@@ -179,7 +179,7 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     window.addEventListener('load', async () => {
       try {
-        await navigator.serviceWorker.register('/ubee-customer-sw.js?v=20261209-customer-v1-8-0-rc1-hf3-light-theme-test', {scope:'/order.html',updateViaCache:'none'});
+        await navigator.serviceWorker.register('/ubee-customer-sw.js?v=20261209-customer-v1-8-0-rc2-native-notification-center-test', {scope:'/order.html',updateViaCache:'none'});
       } catch (error) { console.warn('iUBee 安裝頁 SW 註冊未成功：', error); }
     });
   }
