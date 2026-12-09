@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// iUBee Customer V1.8.0 RC1-HF2 — Brand Typography Hotfix (TEST CANDIDATE)
+// iUBee Customer V1.8.0 RC1-HF3 — Light Theme Consolidation Hotfix (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf2-brand-typography-test';
+const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf3-light-theme-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -21838,7 +21838,8 @@ app.get('/download-app', (req, res) => {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#ffdf00">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#ffffff">
 <title>安裝 iUBee 跑腿</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#fff;color:#141414;font-family:-apple-system,BlinkMacSystemFont,"Noto Sans TC",sans-serif}
