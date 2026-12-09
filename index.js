@@ -1,7 +1,7 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// iUBee Customer V1.8.0 RC1-HF3 — Light Theme Consolidation Hotfix (TEST CANDIDATE)
+// iUBee Customer V1.8.0 RC2 — Native Notification Center (TEST CANDIDATE)
 // Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc1-hf3-light-theme-test';
+const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc2-native-notification-center-test';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -8620,13 +8620,33 @@ app.get('/api/customer/notifications', requireCustomerAuth, async (req, res) => 
     const limit = Number.isFinite(requestedLimit)
       ? Math.max(1, Math.min(CUSTOMER_NOTIFICATION_LIST_LIMIT, Math.round(requestedLimit)))
       : 60;
-    const snapshot = await customerRef
-      .collection(CUSTOMER_NOTIFICATION_SUBCOLLECTION)
-      .orderBy('createdAtMs', 'desc')
-      .limit(limit)
-      .get();
-    const notifications = snapshot.docs.map(customerNotificationApiPayload);
-    return res.json({ success:true, unreadCount, notifications, count:notifications.length });
+    // RC2: same authenticated inbox; snapshot cursor retains Firestore's implicit document-ID tie breaker.
+    const inbox = customerRef.collection(CUSTOMER_NOTIFICATION_SUBCOLLECTION);
+    const cursorId = req.query?.cursor;
+    const focusId = req.query?.focusNotificationId;
+    const validDocId = value => typeof value === 'string' && value.length > 0 && value.length <= 80 && value.trim() === value && !/[\/\x00-\x1f]/.test(value) && value !== '.' && value !== '..' && !/^__.*__$/.test(value);
+    if ((cursorId !== undefined && !validDocId(cursorId)) || (focusId !== undefined && !validDocId(focusId))) {
+      return res.status(400).json({success:false,message:'通知分頁或通知識別碼不正確。'});
+    }
+    let query = inbox.orderBy('createdAtMs', 'desc');
+    if (cursorId) {
+      const cursorDoc = await inbox.doc(cursorId).get();
+      if (!cursorDoc.exists || !Number.isFinite(cursorDoc.data()?.createdAtMs)) {
+        return res.status(400).json({success:false,message:'通知分頁已變更，請重新整理。'});
+      }
+      query = query.startAfter(cursorDoc);
+    }
+    const snapshot = await query.limit(limit + 1).get();
+    const docs = snapshot.docs.slice(0, limit);
+    const notifications = docs.map(customerNotificationApiPayload);
+    const hasMore = snapshot.docs.length > limit;
+    const nextCursor = hasMore ? docs[docs.length - 1].id : null;
+    let focusedNotification = null;
+    if (focusId) {
+      const focusDoc = await inbox.doc(focusId).get();
+      if (focusDoc.exists) focusedNotification = customerNotificationApiPayload(focusDoc);
+    }
+    return res.json({ success:true, unreadCount, notifications, count:notifications.length, hasMore, nextCursor, focusedNotification });
   } catch (error) {
     console.error('❌ 讀取 Customer Notification Inbox 失敗：', error);
     return res.status(500).json({ success:false, message:'通知中心暫時無法讀取，請稍後再試。' });
