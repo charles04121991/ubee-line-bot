@@ -2,9 +2,9 @@
   "id": "/order.html",
   "name": "iUBee 跑腿",
   "short_name": "iUBee 跑腿",
-  "description": "iUBee 跑腿｜V1.8.0 RC1-HF3 Light Theme Consolidation Hotfix 測試候選",
+  "description": "iUBee 跑腿｜V1.8.0 RC2 Native Notification Center 測試候選",
   "lang": "zh-TW",
-  "start_url": "/order.html?source=pwa&v=20261209-customer-v1-8-0-rc1-hf3-light-theme-test",
+  "start_url": "/order.html?source=pwa&v=20261209-customer-v1-8-0-rc2-native-notification-center-test",
   "scope": "/order.html",
   "display": "standalone",
   "display_override": [
@@ -37,7 +37,7 @@
       "name": "立即下單",
       "short_name": "下單",
       "description": "建立新的 iUBee 跑腿任務",
-      "url": "/order.html?action=new&source=shortcut&v=20261209-customer-v1-8-0-rc1-hf3-light-theme-test",
+      "url": "/order.html?action=new&source=shortcut&v=20261209-customer-v1-8-0-rc2-native-notification-center-test",
       "icons": [
         {
           "src": "/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4",
@@ -50,7 +50,7 @@
       "name": "我的訂單",
       "short_name": "訂單",
       "description": "查看本裝置已建立的訂單及任務進度",
-      "url": "/order.html?action=tasks&source=shortcut&v=20261209-customer-v1-8-0-rc1-hf3-light-theme-test",
+      "url": "/order.html?action=tasks&source=shortcut&v=20261209-customer-v1-8-0-rc2-native-notification-center-test",
       "icons": [
         {
           "src": "/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4",
