@@ -1,17 +1,16 @@
-/* iUBee Customer V1.8.0 RC3 — Task Lifecycle Integrity & Native Experience | Customer SW HF1 (test candidate)
+/* iUBee Customer V1.8.0 RC4 — Production Reliability & Lifecycle Integrity | Customer SW HF2 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc3-integrated-lifecycle-test';
+const CUSTOMER_RELEASE = '20261210-customer-v1-8-0-rc4-reliability-candidate';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
-const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf1-icons`;
+const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf2-icons`;
 const ORDER_PATH = '/order.html';
 const ICON = '/ubee-customer-icon-192.png';
 const ICONS = new Set([ICON, '/ubee-customer-icon-512.png']);
 const ORIGIN = self.location.origin;
 const SCOPED = new URL(self.registration.scope).origin === ORIGIN && new URL(self.registration.scope).pathname === ORDER_PATH;
-
 function customerUrl(value) {
   try {
     const u = new URL(value, ORIGIN);
@@ -24,7 +23,6 @@ function cleanId(value, max) {
 function pushRoute(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const requested = customerUrl(data.deepLink || data.url || '');
-  // Existing inbox contract has an explicit type; order progress contract has no type.
   const inbox = data.type === 'UBEE_CUSTOMER_INBOX';
   const progress = !data.type && typeof data.tag === 'string' && data.tag.startsWith('ubee-customer-') && !!data.status;
   if ((!inbox && !progress) || !requested) return null;
@@ -67,7 +65,6 @@ self.addEventListener('fetch', event => {
   const u = new URL(request.url);
   if (u.origin !== ORIGIN) return;
   if (u.pathname === ORDER_PATH && (request.mode === 'navigate' || request.destination === 'document')) {
-    // Never cache the checkout HTML or an order-specific deep link.
     event.respondWith(fetch(request, {cache:'no-store'}).catch(() => offlineResponse()));
     return;
   }
@@ -90,34 +87,42 @@ self.addEventListener('push', event => {
   const route = pushRoute(data);
   if (!route) return;
   // A legacy root registration may still receive an existing customer subscription.
-  // Only strictly recognized customer payloads are handled; no legacy subscription is deleted.
   const title = typeof data.title === 'string' && data.title.trim() ? data.title.trim().replace(/(^|[^A-Za-z0-9_./@-])UBee(?=$|[^A-Za-z0-9_./@-])/g,'$1iUBee').slice(0,160) : (route.kind === 'order' ? 'iUBee 任務通知' : 'iUBee 跑腿');
   const body = route.kind === 'order' ? '你的 iUBee 任務有新的進度，請開啟用戶端查看。' : '你有一則新的 iUBee 通知，請開啟用戶端查看。';
   const tag = typeof data.tag === 'string' && /^ubee-customer-[A-Za-z0-9_-]{1,240}$/.test(data.tag) ? data.tag : (route.kind === 'notification' ? `ubee-customer-inbox-${route.notificationId}` : `ubee-customer-${route.orderId}-${cleanId(data.status,60) || route.notificationId || 'update'}`);
   event.waitUntil((async () => {
     await self.registration.showNotification(title, {body,icon:ICON+'?v=20261209-iubee-brand-v4',badge:ICON+'?v=20261209-iubee-brand-v4',tag,renotify:false,data:{worker:'UBEE_CUSTOMER_SW',...route}});
     if (SCOPED && typeof self.registration.setAppBadge === 'function') {
-      try { await self.registration.setAppBadge(); } catch (_) {} // dot, not a fabricated unread count
+      try { await self.registration.setAppBadge(); } catch (_) {}
     }
   })());
 });
+// C213: URL equality alone is insufficient for a SPA. Reuse only a client that
+// confirms the requested view is safe. Otherwise open a new client, never navigate a draft.
+function clientAcceptsRoute(client,route){
+  if(typeof MessageChannel!=='function')return Promise.resolve(false);
+  return new Promise(resolve=>{
+    let channel;try{channel=new MessageChannel();}catch(_){resolve(false);return;}
+    let settled=false,timer;
+    const done=accepted=>{if(settled)return;settled=true;clearTimeout(timer);try{channel.port1.close();channel.port2.close();}catch(_){}resolve(accepted===true);};
+    timer=setTimeout(()=>done(false),700);
+    channel.port1.onmessage=event=>done(event.data?.accepted===true);
+    channel.port1.onmessageerror=()=>done(false);
+    try{client.postMessage({type:route.kind==='order'?'UBEE_CUSTOMER_OPEN_ORDER':'UBEE_CUSTOMER_OPEN_NOTIFICATION',orderId:route.orderId,notificationId:route.notificationId,url:route.url},[channel.port2]);}catch(_){done(false);}
+  });
+}
 self.addEventListener('notificationclick', event => {
   const route = clickRoute(event.notification.data);
   if (!route) return;
   event.notification.close();
   event.waitUntil((async () => {
     const target = new URL(route.url, ORIGIN).href;
-    const windows = await self.clients.matchAll({type:'window',includeUncontrolled:true});
-    // Never navigate an existing checkout tab away from an unsent draft.
-    const matching = windows.find(c => customerUrl(c.url)?.href === target);
-    if (matching) {
-      try {
-        await matching.focus();
-        matching.postMessage({type:route.kind === 'order'?'UBEE_CUSTOMER_OPEN_ORDER':'UBEE_CUSTOMER_OPEN_NOTIFICATION',orderId:route.orderId,notificationId:route.notificationId,url:route.url});
-        return;
-      } catch (_) {}
+    let windows=[];try{windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});}catch(_){}
+    const matching=windows.find(c=>customerUrl(c.url)?.href===target);
+    if(matching && await clientAcceptsRoute(matching,route)){
+      try{await matching.focus();return;}catch(_){}
     }
-    if (typeof self.clients.openWindow === 'function') await self.clients.openWindow(target);
+    if(typeof self.clients.openWindow==='function')await self.clients.openWindow(target);
   })());
 });
 self.addEventListener('message', event => {
