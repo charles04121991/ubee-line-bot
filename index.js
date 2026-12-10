@@ -1,7 +1,10 @@
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
-// iUBee Customer V1.8.0 RC3 — Task Lifecycle Integrity & Native Experience (TEST CANDIDATE)
-// Customer-only changes; do not deploy before integrated validation.
-const UBEE_CUSTOMER_RELEASE = '20261209-customer-v1-8-0-rc3-integrated-lifecycle-test';
+// iUBee Customer V1.8.0 RC4 — Production Reliability & Lifecycle Integrity (TEST CANDIDATE)
+// Integrated Operations Reliability RC1 (TEST CANDIDATE); do not deploy before integrated validation.
+const UBEE_CUSTOMER_RELEASE = '20261210-customer-v1-8-0-rc4-reliability-candidate';
+const CUSTOMER_CHECKOUT_RC4_CONTRACT = 'customer-checkout-rc4';
+// Enable only after structured completion has been verified with deployed rider clients.
+const CUSTOMER_RC4_REQUIRE_STRUCTURED_REPORT = process.env.CUSTOMER_RC4_REQUIRE_STRUCTURED_REPORT === 'true';
 // UBee Rider Benefits V2.0 RC1 — Production Stability candidate; B01 unchanged.
 // UBee Rider Review V4.0.2-HF1 supplement stability hotfix — shared backend
 // UBee Driver V5.23.5.2｜Comprehensive Terms Review｜2026-10-29
@@ -21912,6 +21915,7 @@ app.get('/order.html', (req, res) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   return res.sendFile(path.join(__dirname, 'public', 'order.html'));
+
 });
 
 app.use(express.static(path.join(__dirname, 'public'), {
@@ -30281,6 +30285,8 @@ async function createDynamicPricingQuoteSnapshot({
   requestData = {},
   dynamicPricing,
   source = 'customer_quote',
+  checkoutOwner = '',
+  checkoutContract = '',
 } = {}) {
   const quoteId = `Q-${Date.now()}-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
   const quotedAtMs = Date.now();
@@ -30290,6 +30296,7 @@ async function createDynamicPricingQuoteSnapshot({
     source,
     status: 'active',
     pricingContractVersion: CUSTOMER_PRICING_CONTRACT_VERSION,
+    ...(checkoutContract === CUSTOMER_CHECKOUT_RC4_CONTRACT ? {checkoutContract, checkoutOwner} : {}),
     quotedAtMs,
     expiresAtMs,
     serviceType: String(requestData.serviceType || ''),
@@ -30331,6 +30338,7 @@ async function createDynamicPricingQuoteSnapshot({
 async function loadValidDynamicPricingQuote(quoteId) {
   const safeQuoteId = String(quoteId || '').trim();
   if (!safeQuoteId) return { ok: false, code: 'QUOTE_REQUIRED', message: '正式報價不存在，請重新估價。' };
+  if (!/^[A-Za-z0-9_-]{1,160}$/.test(safeQuoteId) || /^__.*__$/.test(safeQuoteId)) return {ok:false,code:'QUOTE_INVALID',message:'正式報價識別碼無效，請重新估價。'};
 
   const doc = await db.collection(DYNAMIC_PRICING_SNAPSHOT_COLLECTION).doc(safeQuoteId).get();
   if (!doc.exists) return { ok: false, code: 'QUOTE_NOT_FOUND', message: '找不到正式報價，請重新估價。' };
@@ -30566,6 +30574,13 @@ function lifecycleRecoveredOrder(order){
   const total=getOrderCustomerPayableTotal(order);
   return {success:true,duplicateRecovered:true,orderId:order.id,order:sanitizeCustomerOrderForApi(order),total,customerPayableTotal:total,serviceSubtotal:Number(order.serviceSubtotal||0),advancePayment:Number(order.advancePayment||0),paymentMethod:order.paymentMethod||'',paymentOptions:{cash:getPaymentInfo('cash',total)},message:'已找回原訂單。'};
 }
+// C205–C207: a server-issued strict quote cannot be downgraded by omitting POST fields.
+function assertCustomerRC4Quote(quote, customerId, operation, expectedTotal){
+  if(quote.checkoutContract!==CUSTOMER_CHECKOUT_RC4_CONTRACT)return;
+  if(!quote.checkoutOwner||quote.checkoutOwner!==customerId)throw lifecycleConflict('QUOTE_OWNER_MISMATCH','正式報價與目前訪客憑證不一致，請重新估價。');
+  if(!operation)throw lifecycleConflict('ORDER_OPERATION_KEY_REQUIRED','缺少安全送單識別碼，請更新用戶端後重新確認。');
+  if(typeof expectedTotal!=='number'||!Number.isSafeInteger(expectedTotal)||expectedTotal<0||expectedTotal>1000000)throw lifecycleConflict('CHECKOUT_TOTAL_REQUIRED','缺少有效的客戶確認金額，請重新確認。');
+}
 async function saveCustomerOrderWithQuoteLock(order, quoteRef, operation=null, auth=null, requestFingerprint=null) {
   for(let attempt=0;attempt<5;attempt++){
     try{return await saveCustomerOrderWithQuoteLockAttempt(order,quoteRef,operation,auth,requestFingerprint);}
@@ -30612,6 +30627,7 @@ async function saveCustomerOrderWithQuoteLockAttempt(order, quoteRef, operation=
     }
 
     const quoteData = quoteSnap.data() || {};
+    assertCustomerRC4Quote(quoteData,auth?.customerId,operation,order.checkoutExpectedPayableTotal);
     if (String(quoteData.status || 'active') !== 'active') {
       const error = new Error('此報價已使用或失效，請重新估價。');
       error.code = 'QUOTE_USED';
@@ -30631,6 +30647,7 @@ async function saveCustomerOrderWithQuoteLockAttempt(order, quoteRef, operation=
       error.code='CUSTOMER_UCOIN_RETIRED';error.statusCode=410;throw error;
     }
     const savedOrder = { ...order, id:orderId };
+    if(quoteData.checkoutContract===CUSTOMER_CHECKOUT_RC4_CONTRACT && CUSTOMER_RC4_REQUIRE_STRUCTURED_REPORT){savedOrder.structuredCompletionRequired=true;}
     // Keep the user's confirmed payable total invariant.
     const expectedPayable = Number(order.checkoutExpectedPayableTotal);
     if (order.checkoutExpectedPayableTotal !== undefined &&
@@ -34531,12 +34548,15 @@ function getTaskExecutionCompletionState(order = {}, rawReport = null) {
     missing.push(requirements.handoffModeLabel || '現場交接確認');
   }
 
-  if(requirements.purchaseReportRequired&&report.structuredResultsVersion===1){
+  const structuredRequired=order.structuredCompletionRequired===true||report.structuredResultsVersion===1;
+  if(order.structuredCompletionRequired===true&&(requirements.purchaseReportRequired||requirements.checklist.length)&&report.structuredResultsVersion!==1)missing.push('結構化任務回報');
+  if(requirements.purchaseReportRequired&&structuredRequired){
     const items=Array.isArray(order.shoppingItems)?order.shoppingItems:[];
     if(report.purchaseAmountReported===null) missing.push('實際商品金額回報');
     if(!items.length||report.purchaseResults.length!==items.length||report.purchaseResults.some(v=>!v)) missing.push('各商品採買結果');
   }
-  if(report.structuredResultsVersion===1&&requirements.checklist.length&&(report.checklistResults.length!==requirements.checklist.length||report.checklistResults.some(v=>!v)))missing.push('逐項任務回報');
+  if(structuredRequired&&requirements.checklist.length&&(report.checklistResults.length!==requirements.checklist.length||report.checklistResults.some(v=>!v)))missing.push('逐項任務回報');
+  if(structuredRequired && (report.purchaseResults.some(v=>v==='substituted'||v==='unavailable'||v==='skipped') || report.checklistResults.includes('not_done')) && !report.text) missing.push('替代／未完成原因');
   return {
     requirements,
     report,
@@ -35973,10 +35993,26 @@ app.post('/api/map-route', async (req, res) => {
   }
 });
 
+// C214: bounded per-process quote limiter; IP uses the existing Express proxy configuration.
+const customerQuoteBuckets = new Map();
+function customerQuoteRateLimit(req,res){
+  const now=Date.now(), key=String(req.customerAuth?.customerId || req.ip || req.socket?.remoteAddress || 'unknown').slice(0,180);
+  let entry=customerQuoteBuckets.get(key);
+  if(!entry || entry.until<=now){
+    if(customerQuoteBuckets.size>=10000){for(const [k,v] of customerQuoteBuckets){if(v.until<=now)customerQuoteBuckets.delete(k);}}
+    if(customerQuoteBuckets.size>=10000&&!customerQuoteBuckets.has(key)){res.setHeader('Retry-After','60');res.status(429).json({success:false,code:'QUOTE_RATE_LIMITED',error:'估價服務忙碌，請稍後再試。'});return false;}
+    entry={count:0,until:now+60000};customerQuoteBuckets.set(key,entry);
+  }
+  if(++entry.count>120){res.setHeader('Retry-After',String(Math.max(1,Math.ceil((entry.until-now)/1000))));res.status(429).json({success:false,code:'QUOTE_RATE_LIMITED',error:'估價操作太頻繁，請稍後再試。'});return false;}
+  return true;
+}
 app.get('/api/quote', customerAuthOptional, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-
+  // C214: customer quote only; do not rate-limit shared rider/address routes here.
+  if (!customerQuoteRateLimit(req,res)) return;
   try {
+    const strictCheckout = req.query.checkoutContract === CUSTOMER_CHECKOUT_RC4_CONTRACT;
+    if (strictCheckout && !req.customerAuth?.customerId) return res.status(401).json({success:false,code:'CUSTOMER_AUTH_REQUIRED',error:'正式送單估價需要有效訪客憑證，請重新確認。'});
     const serviceType = String(req.query.serviceType || '').trim();
     const rawServiceMode = String(req.query.serviceMode || '').trim().toLowerCase();
     const serviceKey = String(req.query.serviceKey || '').trim();
@@ -36316,6 +36352,8 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       source: req.customerAuth
         ? 'api_quote_member'
         : 'api_quote_public',
+      checkoutOwner: strictCheckout ? req.customerAuth.customerId : '',
+      checkoutContract: strictCheckout ? CUSTOMER_CHECKOUT_RC4_CONTRACT : '',
     });
 
     const serviceSubtotal = Math.max(
@@ -36376,6 +36414,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       payableTotal: customerPayableTotal,
 
       quoteId: quoteSnapshot.quoteId,
+      ...(strictCheckout ? {checkoutContract:CUSTOMER_CHECKOUT_RC4_CONTRACT} : {}),
       quotedAtMs: quoteSnapshot.quotedAtMs,
       expiresAtMs: quoteSnapshot.expiresAtMs,
       quoteExpiresInSeconds: Math.max(
@@ -39674,6 +39713,8 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
     // 這一步必須早於 Quote 驗證，才能處理「訂單已建立、但手機沒收到成功回應」後的重送。
     const duplicateOrder = operation ? null : await findRecentDuplicateOrder(data);
     if (duplicateOrder?.id) {
+      const duplicateQuoteId=String(req.body.quoteId||data.quoteId||'').trim();
+      if(/^[A-Za-z0-9_-]{1,160}$/.test(duplicateQuoteId)&&!/^__.*__$/.test(duplicateQuoteId)){const q=await db.collection(DYNAMIC_PRICING_SNAPSHOT_COLLECTION).doc(duplicateQuoteId).get();if(q.exists)assertCustomerRC4Quote(q.data(),req.customerAuth.customerId,operation,req.body.checkoutExpectedPayableTotal);}
       const duplicateTotal = Math.max(0, Math.round(Number(
         duplicateOrder.customerPayableTotal ||
         duplicateOrder.payableTotal ||
@@ -39714,6 +39755,7 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
     }
 
     const lockedQuote = quoteValidation.data || {};
+    assertCustomerRC4Quote(lockedQuote,req.customerAuth.customerId,operation,req.body.checkoutExpectedPayableTotal);
     // 不讓舊 50 元固定費／舊 NT$50 保底的快取報價混入新版訂單。
     if (lockedQuote.pricingContractVersion !== CUSTOMER_PRICING_CONTRACT_VERSION) {
       return res.status(409).json({success:false,code:'QUOTE_PRICING_VERSION_EXPIRED',error:'計價規則已更新，請重新估價後送出。'});
@@ -47764,6 +47806,7 @@ function buildFinanceClosureSnapshot(order = {}) {
     initialEstimatedTotal,
     finalCustomerTotal,
     actualPaidAmount,
+    actualPaidAmountSource: ['actualPaidAmount','paidAmount','receivedAmount','customerPaidAmount','cashCollectedAmount','cashCollectAmount','cashGrossCollected','cancellationActualPaidAmount'].some(k=>strictFinanceAmount(order[k])!==null)?'recorded':(['paid','cash_collected'].includes(paymentStatus)?'status_inferred':'not_recorded'),
     riderAdvance,
     shareableTaskSubtotal,
     riderOnlySurchargeSubtotal,
@@ -47848,9 +47891,14 @@ app.get('/api/admin/finance-ledger', async (req, res) => {
   try {
     const query = String(req.query.q || req.query.query || '').trim().toLowerCase();
     const statusFilter = String(req.query.status || 'all').trim().toLowerCase();
-    const limit = Math.min(1000, Math.max(50, Number(req.query.limit || 500)));
-    const snap = await db.collection('orders').limit(limit).get();
-    let items = [];
+    const rawLimit=Number(req.query.limit||100),rawOffset=Number(req.query.offset||0);
+    if(!Number.isSafeInteger(rawLimit)||rawLimit<1||!Number.isSafeInteger(rawOffset)||rawOffset<0||rawOffset>20000)return res.status(400).json({success:false,message:'財務分頁參數無效。'});
+    const limit=Math.min(500,rawLimit),offset=rawOffset;
+    // F01: no silently truncated statistics. Single query snapshot; production scale requires materialized aggregates.
+    const snap=await db.collection('orders').limit(20001).get();
+    if(snap.size>20000)return res.status(503).json({success:false,code:'FINANCE_LEDGER_CAPACITY',message:'總帳超出完整查詢容量，請建立正式財務彙總索引；未回傳不完整統計。'});
+    const allItems=[];
+    const items=[];
     const nowMs = Date.now();
     const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
     const taipeiNow = new Date(nowMs + TAIPEI_OFFSET_MS);
@@ -47862,6 +47910,7 @@ app.get('/api/admin/finance-ledger', async (req, res) => {
     snap.forEach(doc => {
       const order = { id: doc.id, ...doc.data() };
       const item = buildFinanceClosureSnapshot(order);
+      allItems.push(item);
       const searchable = [
         item.orderId, item.orderNo, item.customerName, item.merchantName,
         item.rider?.riderName, item.rider?.riderPhone, item.serviceType,
@@ -47872,7 +47921,8 @@ app.get('/api/admin/finance-ledger', async (req, res) => {
       items.push(item);
     });
 
-    items.sort((a, b) => Number(b.completedAtMs || b.createdAtMs || 0) - Number(a.completedAtMs || a.createdAtMs || 0));
+    items.sort((a,b)=>Number(b.completedAtMs||b.createdAtMs||0)-Number(a.completedAtMs||a.createdAtMs||0)||String(a.orderId).localeCompare(String(b.orderId)));
+    function summarize(items){
 
     const summary = {
       totalOrders: items.length,
@@ -47937,7 +47987,9 @@ app.get('/api/admin/finance-ledger', async (req, res) => {
       if (typeof summary[key] === 'number') summary[key] = Math.round(summary[key]);
     });
 
-    return res.json({ success: true, updatedAtMs: nowMs, summary, orders: items.slice(0, 500) });
+    return summary;
+    }
+    return res.json({success:true,updatedAtMs:nowMs,summary:summarize(items),globalSummary:summarize(allItems),complete:true,orders:items.slice(offset,offset+limit),nextOffset:offset+limit<items.length?offset+limit:null});
   } catch (error) {
     console.error('finance ledger error:', error);
     return res.status(500).json({ success: false, message: '讀取訂單財務總帳失敗。', error: error.message });
@@ -47970,144 +48022,61 @@ app.get('/api/admin/finance-orders/:orderId', async (req, res) => {
   }
 });
 
-app.post('/api/admin/finance-orders/:orderId/adjust', async (req, res) => {
-  try {
-    const field = String(req.body?.field || '').trim();
-    const reason = String(req.body?.reason || '').trim();
-    const operator = String(req.body?.operator || 'finance_center').trim().slice(0, 100);
-    const value = financeNumber(req.body?.value, NaN);
-    if (!UBEE_FINANCE_ADJUSTABLE_FIELDS[field]) {
-      return res.status(400).json({ success: false, message: '不支援此財務欄位。' });
-    }
-    if (!Number.isFinite(value) || value < 0) {
-      return res.status(400).json({ success: false, message: '金額必須是大於或等於 0 的數字。' });
-    }
-    if (reason.length < 2) {
-      return res.status(400).json({ success: false, message: '請填寫金額調整原因。' });
-    }
-    const doc = await getFinanceOrderDoc(req.params.orderId);
-    if (!doc) return res.status(404).json({ success: false, message: '找不到訂單。' });
-    const beforeOrder = { id: doc.id, ...doc.data() };
-    if(beforeOrder.postPickupCancellationRequested===true)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'取件後取消費須獨立核銷，禁止一般財務調整／對帳。'});
-    const beforeSnapshot = buildFinanceClosureSnapshot(beforeOrder);
-    const update = {
-      financialUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      financialUpdatedAtMs: Date.now(),
-      financeLastAdjustmentReason: reason.slice(0, 500),
-      financeLastAdjustedBy: operator,
-      financeAdjustmentCount: admin.firestore.FieldValue.increment(1),
-      financeReconciliationStatus: 'needs_review',
-    };
-    UBEE_FINANCE_ADJUSTABLE_FIELDS[field].forEach(target => { update[target] = value; });
-    const applied=await db.runTransaction(async tx=>{const latest=await tx.get(doc.ref);if(!latest.exists||latest.data()?.postPickupCancellationRequested===true)return false;tx.set(doc.ref,update,{merge:true});return true;});
-    if(!applied)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'訂單已變更或進入取消流程，請重新查詢。'});
-    const updatedDoc = await doc.ref.get();
-    const afterOrder = { id: updatedDoc.id, ...updatedDoc.data() };
-    const afterSnapshot = buildFinanceClosureSnapshot(afterOrder);
-    await writeFinanceAuditLog({
-      orderId: doc.id,
-      type: 'amount_adjustment',
-      operator,
-      reason,
-      before: { field, value: beforeSnapshot[field] ?? null, snapshot: beforeSnapshot },
-      after: { field, value, snapshot: afterSnapshot },
-    });
-    return res.json({ success: true, message: '財務金額已更新，訂單已標記為待重新對帳。', order: afterSnapshot });
-  } catch (error) {
-    console.error('finance adjust error:', error);
-    return res.status(500).json({ success: false, message: '調整財務金額失敗。', error: error.message });
-  }
+// F03–F06: financial writes and audit are one atomic transaction. No authorization changes.
+function financeMutationError(code,message,statusCode=409){const e=new Error(message);e.code=code;e.statusCode=statusCode;return e;}
+function strictFinanceAmount(value){return (typeof value==='number'||typeof value==='string'&&/^\d+$/.test(value.trim()))&&Number.isSafeInteger(Number(value))&&Number(value)>=0?Number(value):null;}
+async function atomicFinanceMutation(req,type,prepare){
+  const doc=await getFinanceOrderDoc(req.params.orderId);
+  if(!doc)throw financeMutationError('FINANCE_NOT_FOUND','找不到訂單。',404);
+  const operationId=req.body?.operationId;
+  if(operationId!==undefined&&(typeof operationId!=='string'||!/^[A-Za-z0-9_-]{16,100}$/.test(operationId)))throw financeMutationError('FINANCE_OPERATION_INVALID','操作識別碼無效。',400);
+  const fingerprint=crypto.createHash('sha256').update(JSON.stringify([type,req.body])).digest('hex');
+  const auditRef=operationId?db.collection('finance_audit_logs').doc(crypto.createHash('sha256').update(JSON.stringify([doc.id,operationId])).digest('hex')):db.collection('finance_audit_logs').doc();
+  return db.runTransaction(async tx=>{
+    const [latest,audit]=await Promise.all([tx.get(doc.ref),tx.get(auditRef)]);
+    if(!latest.exists)throw financeMutationError('FINANCE_NOT_FOUND','找不到訂單。',404);
+    const current={...latest.data(),id:latest.id};
+    if(audit.exists){if(audit.data().operationFingerprint!==fingerprint)throw financeMutationError('FINANCE_OPERATION_CONFLICT','此操作識別碼已使用。');return buildFinanceClosureSnapshot(current);}
+    if(current.postPickupCancellationRequested===true)throw financeMutationError('CANCELLATION_FINANCE_SEPARATE','取件後取消費須獨立核銷，禁止一般財務調整／對帳。');
+    const before=buildFinanceClosureSnapshot(current);
+    if(req.body?.expectedUpdatedAtMs!==undefined&&req.body.expectedUpdatedAtMs!==before.updatedAtMs)throw financeMutationError('FINANCE_STATE_CHANGED','財務資料已變更，請重新開啟明細。');
+    const now=Date.now(),operator=String(req.body?.operator||'finance_center').trim().slice(0,100);
+    const mutation=prepare(current,before,now,operator);
+    const update={...mutation.update,financialUpdatedAt:admin.firestore.FieldValue.serverTimestamp(),financialUpdatedAtMs:Math.max(now,Number(before.updatedAtMs||0)+1)};
+    const after=buildFinanceClosureSnapshot({...current,...update});
+    tx.set(doc.ref,update,{merge:true});
+    tx.set(auditRef,{orderId:doc.id.toUpperCase(),type:mutation.auditType||type,operator,reason:mutation.reason.slice(0,500),before:mutation.before||before,after:mutation.after||after,metadata:mutation.metadata||{},operationFingerprint:fingerprint,createdAt:admin.firestore.FieldValue.serverTimestamp(),createdAtMs:now});
+    return after;
+  });
+}
+function financeMutationResponse(res,error){console.error('finance mutation error:',error?.code||error?.message);return res.status(error.statusCode||500).json({success:false,code:error.code||'FINANCE_MUTATION_FAILED',message:error.statusCode?error.message:'財務操作未確認，請重新查詢結果，勿重複操作。',...(error.discrepancyReasons?{discrepancyReasons:error.discrepancyReasons}:{})});}
+app.post('/api/admin/finance-orders/:orderId/adjust',async(req,res)=>{
+  try{
+    const field=String(req.body?.field||'').trim(),value=strictFinanceAmount(req.body?.value),reason=String(req.body?.reason||'').trim();
+    if(!Object.prototype.hasOwnProperty.call(UBEE_FINANCE_ADJUSTABLE_FIELDS,field)||value===null||reason.length<2)throw financeMutationError('FINANCE_INPUT_INVALID','請輸入有效欄位、非負整數金額與調整原因。',400);
+    const order=await atomicFinanceMutation(req,'amount_adjustment',(current,before,now,operator)=>{
+      const update={financeLastAdjustmentReason:reason.slice(0,500),financeLastAdjustedBy:operator,financeAdjustmentCount:Math.max(0,Number(current.financeAdjustmentCount)||0)+1,financeReconciliationStatus:'needs_review'};
+      UBEE_FINANCE_ADJUSTABLE_FIELDS[field].forEach(target=>{update[target]=value;});
+      return {update,reason};
+    });return res.json({success:true,message:'財務金額已更新，訂單已標記為待重新對帳。',order});
+  }catch(error){return financeMutationResponse(res,error);}
 });
-
-app.post('/api/admin/finance-orders/:orderId/payment-status', async (req, res) => {
-  try {
-    const allowed = new Set(['unpaid', 'partial', 'paid', 'cash_pending', 'cash_collected', 'refunded', 'cancelled']);
-    const status = String(req.body?.status || '').trim().toLowerCase();
-    const operator = String(req.body?.operator || 'finance_center').trim().slice(0, 100);
-    const reason = String(req.body?.reason || '').trim();
-    const paidAmount = req.body?.paidAmount === undefined ? null : financeNumber(req.body.paidAmount, NaN);
-    if (!allowed.has(status)) return res.status(400).json({ success: false, message: '付款狀態不正確。' });
-    if (reason.length < 2) return res.status(400).json({ success: false, message: '請填寫付款狀態修改原因。' });
-    if (paidAmount !== null && (!Number.isFinite(paidAmount) || paidAmount < 0)) {
-      return res.status(400).json({ success: false, message: '實收金額格式不正確。' });
-    }
-    const doc = await getFinanceOrderDoc(req.params.orderId);
-    if (!doc) return res.status(404).json({ success: false, message: '找不到訂單。' });
-    const beforeOrder = { id: doc.id, ...doc.data() };
-    if(beforeOrder.postPickupCancellationRequested===true)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'取件後取消費須獨立核銷，禁止一般財務調整／對帳。'});
-    const update = {
-      financePaymentStatus: status,
-      paymentStatus: status === 'cash_collected' ? 'cash_on_delivery' : status,
-      isPaid: ['paid', 'cash_collected'].includes(status),
-      financialUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      financialUpdatedAtMs: Date.now(),
-      financeReconciliationStatus: 'needs_review',
-    };
-    if (paidAmount !== null) {
-      update.actualPaidAmount = paidAmount;
-      update.paidAmount = paidAmount;
-    }
-    const applied=await db.runTransaction(async tx=>{const latest=await tx.get(doc.ref);if(!latest.exists||latest.data()?.postPickupCancellationRequested===true)return false;tx.set(doc.ref,update,{merge:true});return true;});
-    if(!applied)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'訂單已變更或進入取消流程，請重新查詢。'});
-    const updatedDoc = await doc.ref.get();
-    const afterOrder = { id: updatedDoc.id, ...updatedDoc.data() };
-    await writeFinanceAuditLog({
-      orderId: doc.id,
-      type: 'payment_status_change',
-      operator,
-      reason,
-      before: { paymentStatus: normalizeFinancePaymentStatus(beforeOrder), actualPaidAmount: getFinanceActualPaidAmount(beforeOrder, getFinanceFinalCustomerTotal(beforeOrder)) },
-      after: { paymentStatus: status, actualPaidAmount: getFinanceActualPaidAmount(afterOrder, getFinanceFinalCustomerTotal(afterOrder)) },
-    });
-    return res.json({ success: true, message: '付款狀態已更新。', order: buildFinanceClosureSnapshot(afterOrder) });
-  } catch (error) {
-    console.error('finance payment status error:', error);
-    return res.status(500).json({ success: false, message: '更新付款狀態失敗。', error: error.message });
-  }
+app.post('/api/admin/finance-orders/:orderId/payment-status',async(req,res)=>{
+  try{
+    const status=String(req.body?.status||'').trim().toLowerCase(),reason=String(req.body?.reason||'').trim(),provided=req.body?.paidAmount!==undefined,paidAmount=strictFinanceAmount(req.body?.paidAmount);
+    if(!['unpaid','partial','paid','cash_pending','cash_collected','refunded','cancelled'].includes(status)||reason.length<2||(provided&&paidAmount===null))throw financeMutationError('FINANCE_INPUT_INVALID','請輸入有效付款狀態、金額及原因。',400);
+    const order=await atomicFinanceMutation(req,'payment_status_change',()=>({reason,update:{financePaymentStatus:status,paymentStatus:status==='cash_collected'?'cash_on_delivery':status,isPaid:['paid','cash_collected'].includes(status),financeReconciliationStatus:'needs_review',...(provided?{actualPaidAmount:paidAmount,paidAmount}:{})}}));
+    return res.json({success:true,message:'付款狀態已更新。',order});
+  }catch(error){return financeMutationResponse(res,error);}
 });
-
-app.post('/api/admin/finance-orders/:orderId/reconcile', async (req, res) => {
-  try {
-    const operator = String(req.body?.operator || 'finance_center').trim().slice(0, 100);
-    const note = String(req.body?.note || '').trim();
-    const force = req.body?.force === true;
-    const doc = await getFinanceOrderDoc(req.params.orderId);
-    if (!doc) return res.status(404).json({ success: false, message: '找不到訂單。' });
-    const order = { id: doc.id, ...doc.data() };
-    if(order.postPickupCancellationRequested===true)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'取件後取消費須獨立核銷，禁止一般財務調整／對帳。'});
-    const snapshot = buildFinanceClosureSnapshot(order);
-    if (snapshot.discrepancyReasons.length && !force) {
-      return res.status(409).json({ success: false, code: 'FINANCE_DISCREPANCY_EXISTS', message: '這筆訂單仍有財務差異，請先修正或勾選強制結案。', discrepancyReasons: snapshot.discrepancyReasons, order: snapshot });
-    }
-    const nowMs = Date.now();
-    const applied=await db.runTransaction(async tx=>{const latest=await tx.get(doc.ref);if(!latest.exists||latest.data()?.postPickupCancellationRequested===true)return false;tx.set(doc.ref,{
-      financeReconciliationStatus: 'reconciled',
-      financeReconciliationNote: note.slice(0, 1000),
-      financeReconciledBy: operator,
-      financeReconciledAt: admin.firestore.FieldValue.serverTimestamp(),
-      financeReconciledAtMs: nowMs,
-      financeCustomerVariance: snapshot.customerVariance,
-      financePlatformVariance: snapshot.platformVariance,
-      financeSettlementVariance: snapshot.settlementVariance,
-      financialUpdatedAt: admin.firestore.FieldValue.serverTimestamp(),
-      financialUpdatedAtMs: nowMs,
-    }, { merge: true });return true;});
-    if(!applied)return res.status(409).json({success:false,code:'CANCELLATION_FINANCE_SEPARATE',message:'訂單已變更或進入取消流程，請重新查詢。'});
-    await writeFinanceAuditLog({
-      orderId: doc.id,
-      type: force && snapshot.discrepancyReasons.length ? 'forced_reconciliation' : 'reconciliation',
-      operator,
-      reason: note || (force ? '強制完成對帳' : '完成對帳'),
-      before: snapshot,
-      after: { reconciliationStatus: 'reconciled' },
-      metadata: { force, discrepancyReasons: snapshot.discrepancyReasons },
-    });
-    const updatedDoc = await doc.ref.get();
-    return res.json({ success: true, message: '訂單財務已完成對帳。', order: buildFinanceClosureSnapshot({ id: updatedDoc.id, ...updatedDoc.data() }) });
-  } catch (error) {
-    console.error('finance reconcile error:', error);
-    return res.status(500).json({ success: false, message: '完成財務對帳失敗。', error: error.message });
-  }
+app.post('/api/admin/finance-orders/:orderId/reconcile',async(req,res)=>{
+  try{
+    const note=String(req.body?.note||'').trim(),force=req.body?.force===true;
+    const order=await atomicFinanceMutation(req,'reconciliation',(current,snapshot,now,operator)=>{
+      if(snapshot.discrepancyReasons.length&&!force){const e=financeMutationError('FINANCE_DISCREPANCY_EXISTS','這筆訂單仍有財務差異，請先修正或勾選強制結案。');e.discrepancyReasons=snapshot.discrepancyReasons;throw e;}
+      return {auditType:force&&snapshot.discrepancyReasons.length?'forced_reconciliation':'reconciliation',reason:note||(force?'強制完成對帳':'完成對帳'),metadata:{force,discrepancyReasons:snapshot.discrepancyReasons},update:{financeReconciliationStatus:'reconciled',financeReconciliationNote:note.slice(0,1000),financeReconciledBy:operator,financeReconciledAt:admin.firestore.FieldValue.serverTimestamp(),financeReconciledAtMs:now,financeCustomerVariance:snapshot.customerVariance,financePlatformVariance:snapshot.platformVariance,financeSettlementVariance:snapshot.settlementVariance}};
+    });return res.json({success:true,message:'訂單財務已完成對帳。',order});
+  }catch(error){return financeMutationResponse(res,error);}
 });
 
 // =====================================================
@@ -51507,7 +51476,7 @@ async function runCustomerCashDispatchJob(orderId){
         if(!await checkpoint({notifiedRiderDocIds:notified,dispatchDone:result?.success===true}))return;
         if(!result?.success)throw Error(result?.error||'SCHEDULE_PUSH_RETRY');
       }
-    }else if(!job.dispatchDone||job.notificationDone){
+    }else if(!job.dispatchDone||(job.notificationDone===true&&Date.now()>=Number(job.nextWaveAtMs||job.nextAttemptMs||0))){
       // Persist cycle before sending; resume the same cycle if a process dies. Never reset a cycle started by another dispatch path.
       const cycle=await db.runTransaction(async tx=>{
         const [jd,od]=await Promise.all([tx.get(jobRef),tx.get(orderRef)]),j=jd.data()||{},current=od.data()||{};
@@ -51517,7 +51486,7 @@ async function runCustomerCashDispatchJob(orderId){
         if(j.cycleId&&!j.dispatchDone)return j.cycleId;
         const id=buildDispatchPushCycleId(orderId),now=Date.now();
         tx.update(orderRef,{dispatchPushCycleId:id,dispatchPushNotifiedRiderDocIds:[],dispatchPushStage:'scheduled',dispatchPushStartedAtMs:now,dispatchPushStartedAt:admin.firestore.FieldValue.serverTimestamp(),dispatchStartedAtMs:now,dispatchPushVisibilityMode:'global_pending_task_pool',dispatchPushAllAt:null});
-        tx.update(jobRef,{cycleId:id,dispatchDone:false});return id;
+        tx.update(jobRef,{cycleId:id,dispatchDone:false,nextWaveAtMs:0});return id;
       });
       if(!cycle){await checkpoint({},true);return;}
       clearDispatchPushTimers(orderId);
@@ -51537,7 +51506,7 @@ async function runCustomerCashDispatchJob(orderId){
     }
     if(dispatchError)throw dispatchError;
     if(notificationError)throw notificationError;
-    if(latest.status==='pending_dispatch')await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+DISPATCH_PUSH_RESTART_DELAY_MS,attempts:0});
+    if(latest.status==='pending_dispatch'){const nextWaveAtMs=Date.now()+DISPATCH_PUSH_RESTART_DELAY_MS;await checkpoint({leaseUntilMs:0,nextAttemptMs:nextWaveAtMs,nextWaveAtMs,attempts:0,lastError:''});}
     else await checkpoint({},true);
   }catch(error){await checkpoint({leaseUntilMs:0,nextAttemptMs:Date.now()+Math.min(300000,5000*2**Math.min(6,Number(job.attempts||0))),lastError:String(error?.code||error?.message||'DISPATCH_RETRY').slice(0,80)});throw error;}
 }
