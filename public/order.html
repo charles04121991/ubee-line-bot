@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
-<!-- V1.8.0 RC3-HF2 test candidate: Service-specific Requirements UI (C197–C202). Based on the uploaded RC3 integrated source; API/cache contracts unchanged. -->
+<!-- V1.8.0 RC4 — Production Reliability & Lifecycle Integrity (TEST CANDIDATE). RC3-HF2 baseline; targeted hardening, legacy compatibility retained. -->
+<meta name="iubee-customer-ui-release" content="20261210-customer-v1-8-0-rc4-reliability-candidate">
 <meta charset="utf-8"/>
-<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <!-- iUBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261209-customer-v1-8-0-rc3-integrated-lifecycle-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261210-customer-v1-8-0-rc4-reliability-candidate" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png?v=20261209-iubee-brand-v4" rel="icon" sizes="512x512" type="image/png"/>
@@ -16,10 +17,11 @@
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="light only" name="color-scheme"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>iUBee 跑腿｜V1.8.0 RC3-HF2 Service-specific Requirements UI Hotfix (TEST)</title>
+<title>iUBee 跑腿｜V1.8.0 RC4 — Production Reliability & Lifecycle Integrity (TEST)</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
+    :where(button,a,input,textarea,select,[tabindex]):focus-visible{outline:2px solid #8a6500;outline-offset:2px;}
     :root{
   color-scheme:only light;
   --bg:#f5f6f7;
@@ -6641,7 +6643,7 @@ function selectServiceCity(cityName){
   if(!UBEE_SERVICE_CITIES.some((item) => item.name === cityName)) return;
   const changed = selectedServiceCity !== cityName;
   selectedServiceCity = cityName;
-  localStorage.setItem('ubee_selected_service_city', selectedServiceCity);
+  customerOptionalStorageSet('ubee_selected_service_city', selectedServiceCity);
   renderServiceCitySelector();
   closeServiceCitySelector();
 
@@ -6665,7 +6667,10 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('iUBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261209-customer-v1-8-0-rc3-integrated-lifecycle-test';
+const UBEE_CUSTOMER_RELEASE='20261210-customer-v1-8-0-rc4-reliability-candidate';
+function customerOptionalStorageGet(key){try{return localStorage.getItem(key);}catch(_){return null;}}
+function customerOptionalStorageSet(key,value){try{localStorage.setItem(key,value);return true;}catch(_){return false;}}
+function customerOptionalStorageRemove(key){try{localStorage.removeItem(key);return true;}catch(_){return false;}}
 function customerScopedKey(base){return base+':'+(userId||'guest');}
 function reloadForCustomerContextChange(action){window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING=true;document.body.style.visibility='hidden';window.location.replace('/order.html?action='+encodeURIComponent(action));}
 function redirectToCustomerLogin(){
@@ -6721,7 +6726,7 @@ function resolveClientServiceMode(group = serviceGroup, type = serviceType){
   return 'normal';
 }
 let speedType = 'standard';
-let selectedServiceCity = localStorage.getItem('ubee_selected_service_city') || '臺中市';
+let selectedServiceCity = customerOptionalStorageGet('ubee_selected_service_city') || '臺中市';
 
 // iUBee 任務時間模式：立即／指定時間預約／彈性時段預約。
 let orderTimingType = 'immediate';
@@ -10651,7 +10656,7 @@ function renderSummary(){
 
 }
 
-async function renderEstimate(){
+async function renderEstimate(options={}){
   const box = qs('priceBox');
   if(!box) return null;
 
@@ -10809,6 +10814,7 @@ async function renderEstimate(){
       params.set('dropoff2Lng', String(dropoff2Lng));
     }
 
+    if(options.checkout===true)params.set('checkoutContract','customer-checkout-rc4');
     const {response:res,data}=await customerFetchJson(`/api/quote?${params.toString()}`,{cache:'no-store',timeoutMs:30000});
 
     if(requestId !== quoteRequestSequence){
@@ -10818,6 +10824,7 @@ async function renderEstimate(){
     if(!res.ok || data.success === false){
       throw new Error(data.error || data.message || '估價失敗');
     }
+    if(options.checkout===true&&data.checkoutContract!=='customer-checkout-rc4')throw new Error('伺服器送單契約尚未更新，為避免金額或訂單錯誤，本次未送出。');
 
     const distanceKm = parseDistanceKmFromQuote(data);
 
@@ -11335,8 +11342,9 @@ async function createOrder(options = {}){
     const operationStorageKey='ubee_pending_order_operation_v2:'+ensuredCustomerId;
     const oldOperationStorageKey='ubee_pending_order_operation_v1:'+ensuredCustomerId;
     const draftFingerprint=await customerDraftOperationFingerprint(getPayload(),approved);
-    let pending=null;try{pending=JSON.parse(localStorage.getItem(operationStorageKey)||'null')}catch(_){}
-    let operationKey=pending?.key||localStorage.getItem(oldOperationStorageKey)||'';
+    let pending=null,operationKey='';
+    try{const stored=localStorage.getItem(operationStorageKey);if(stored)pending=JSON.parse(stored);operationKey=pending?.key||localStorage.getItem(oldOperationStorageKey)||'';if(stored&&(!pending||!pending.key||!pending.fingerprint))throw new Error('invalid stored operation');}
+    catch(_){throw new Error('無法安全讀取本裝置送單識別，請先查看我的訂單並聯絡客服；不要清除網站資料或重複送單。');}
     if(operationKey&&pending?.fingerprint!==draftFingerprint){
       const previous=await customerApiFetch('/api/customer/order-operations/'+encodeURIComponent(operationKey)+'/abandon',{method:'POST',body:'{}'});
       if(previous.orderId){localStorage.removeItem(operationStorageKey);localStorage.removeItem(oldOperationStorageKey);throw new Error('上一筆送單已建立（'+previous.orderId+'），請先至我的訂單確認，再送出本次新任務。');}
@@ -11355,7 +11363,7 @@ async function createOrder(options = {}){
     ubeeOrderTransitionRC4.phase('pricing');
     invalidateQuote();
 
-    const freshQuote = await renderEstimate();
+    const freshQuote = await renderEstimate({checkout:true});
 
     if(
       !freshQuote ||
@@ -11405,7 +11413,8 @@ async function createOrder(options = {}){
 
     if(!operationKey){
       operationKey=Array.from(crypto.getRandomValues(new Uint8Array(20)),b=>b.toString(16).padStart(2,'0')).join('');
-      localStorage.setItem(operationStorageKey,JSON.stringify({key:operationKey,fingerprint:draftFingerprint}));
+      try{localStorage.setItem(operationStorageKey,JSON.stringify({key:operationKey,fingerprint:draftFingerprint}));if(JSON.parse(localStorage.getItem(operationStorageKey)||'null')?.key!==operationKey)throw new Error('operation storage mismatch');}
+      catch(_){throw new Error('無法安全儲存送單識別，本次尚未送出。請確認裝置儲存空間後再試。');}
     }
     payload.idempotencyKey=operationKey;
     try{
@@ -13235,7 +13244,7 @@ function selectCustomerTrackingOrder(orderId){
     setOrderNo('-');
   }else if(window.__ubeeCustomerTrackingGate?.stopped){window.__ubeeCustomerTrackingGate=null;}
   currentOrderId=id;
-  window.__ubeeCustomerSelectedTracking={id,owner:String(userId||''),previousPointer:localStorage.getItem(customerScopedKey('ubee_current_order_id'))};
+  window.__ubeeCustomerSelectedTracking={id,owner:String(userId||''),previousPointer:customerOptionalStorageGet(customerScopedKey('ubee_current_order_id'))};
   return true;
 }
 function customerTrackingRetryDelay(failures,error){const backoff=Math.min(60000,Math.max(error?.status===429?10000:3000,3000*2**Math.min(5,Math.max(0,failures-1))));return Math.max(backoff,Number(error?.retryAfterMs)||0);}
@@ -13908,17 +13917,19 @@ const UBeeEnhancements = (() => {
   const draftKey=()=>scopedKey(BASE_KEYS.draft);
   const draftClearedKey=()=>scopedKey(BASE_KEYS.draftCleared);
   const addressesKey=()=>scopedKey(BASE_KEYS.addresses);
-  const getAddresses=()=>{const x=safeParse(localStorage.getItem(addressesKey())||'[]',[]);return Array.isArray(x)?x:[]};
-  const saveAddresses=x=>localStorage.setItem(addressesKey(),JSON.stringify(x.slice(0,20)));
+  const getAddresses=()=>{const x=safeParse(customerOptionalStorageGet(addressesKey())||'[]',[]);return Array.isArray(x)?x:[]};
+  const saveAddresses=x=>customerOptionalStorageSet(addressesKey(),JSON.stringify(x.slice(0,20)));
   const uid=()=>`${Date.now().toString(36)}${Math.random().toString(36).slice(2,8)}`;
   const escapeAttr=x=>escapeHtml(String(x??''));
   const finiteOrNull=x=>{if(x===null||x===undefined||typeof x==='boolean'||(typeof x==='string'&&!x.trim())||typeof x==='object')return null;const n=Number(x);return Number.isFinite(n)?n:null};
 
+  let volatileDraftDeviceId='';
   function getDeviceId(){
-    let id=String(localStorage.getItem(DEVICE_ID_KEY)||'').trim();
+    let id=String(customerOptionalStorageGet(DEVICE_ID_KEY)||'').trim();
     if(id)return id;
+    if(volatileDraftDeviceId)return volatileDraftDeviceId;
     try{id=crypto.randomUUID()}catch(_){id=`web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,10)}`}
-    localStorage.setItem(DEVICE_ID_KEY,id);
+    if(!customerOptionalStorageSet(DEVICE_ID_KEY,id))volatileDraftDeviceId=id;
     return id;
   }
 
@@ -13943,7 +13954,7 @@ const UBeeEnhancements = (() => {
   }
 
   function readLocalDraft(){
-    const d=safeParse(localStorage.getItem(draftKey())||'',null);
+    const d=safeParse(customerOptionalStorageGet(draftKey())||'',null);
     if(!d||![2,3,4,5].includes(Number(d.version)))return null;
     return d;
   }
@@ -13951,7 +13962,7 @@ const UBeeEnhancements = (() => {
   function writeLocalDraft(d){
     if(window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return;
     if(!d||typeof d!=='object')return;
-    localStorage.setItem(draftKey(),JSON.stringify(d));
+    customerOptionalStorageSet(draftKey(),JSON.stringify(d));
   }
 
   function readTabDraft(){try{const d=safeParse(sessionStorage.getItem(draftKey())||'',null);return d&&[2,3,4,5].includes(Number(d.version))?d:null;}catch(_){return null;}}
@@ -14136,7 +14147,7 @@ const UBeeEnhancements = (() => {
     if(!state.draftId)state.draftId=draftToken();
     d._draftId=state.draftId;d._localEdit=draftToken();d._cloudRevision=state.cloudRevision;d._cloudId=state.cloudId;state.localDraft=d;writeTabDraft(d);
     state.editSeq+=1;
-    localStorage.removeItem(draftClearedKey());
+    customerOptionalStorageRemove(draftClearedKey());
     writeLocalDraft(d);
     const generation=state.draftGeneration;
     const editSeq=state.editSeq;
@@ -14160,8 +14171,8 @@ const UBeeEnhancements = (() => {
     if(!same&&!target.explicit)return;
     if(same){state.draftGeneration++;state.editSeq++;clearTimeout(state.draftTimer);clearTimeout(state.cloudDraftTimer);state.localDraft=null;state.draftId='';state.draftOriginId='';}
     const key=target.owner?`${BASE_KEYS.draft}:${target.owner}`:`${BASE_KEYS.draft}:guest`;
-    const stored=safeParse(localStorage.getItem(key)||'',null);
-    if(stored&&stored._localEdit===target.edit&&stored._draftId===target.id){localStorage.removeItem(key);document.getElementById('draftBanner')?.remove();}
+    const stored=safeParse(customerOptionalStorageGet(key)||'',null);
+    if(stored&&stored._localEdit===target.edit&&stored._draftId===target.id){customerOptionalStorageRemove(key);document.getElementById('draftBanner')?.remove();}
     removeTabDraft(key,target.edit);
     if(!target.owner||!target.id||target.owner!==state.cloudOwner||!state.cloudReady)return;
     const mutationId=draftToken();
@@ -14213,15 +14224,15 @@ const UBeeEnhancements = (() => {
     return draftSerial(async()=>{
       if(owner!==customerStorageId())return null;
       try{
-        const pendingKey=scopedKey('ubee_draft_pending_clear_v2'),pending=safeParse(localStorage.getItem(pendingKey)||'',null);
-        if(pending){const removePending=()=>{if(safeParse(localStorage.getItem(pendingKey)||'',null)?.mutationId===pending.mutationId)localStorage.removeItem(pendingKey);};try{await cloudDraftFetch({method:'DELETE',body:JSON.stringify(pending)});removePending();}catch(error){if(error?.status===409||error?.status===428)removePending();else throw error;}}
+        const pendingKey=scopedKey('ubee_draft_pending_clear_v2'),pending=safeParse(customerOptionalStorageGet(pendingKey)||'',null);
+        if(pending){const removePending=()=>{if(safeParse(customerOptionalStorageGet(pendingKey)||'',null)?.mutationId===pending.mutationId)customerOptionalStorageRemove(pendingKey);};try{await cloudDraftFetch({method:'DELETE',body:JSON.stringify(pending)});removePending();}catch(error){if(error?.status===409||error?.status===428)removePending();else throw error;}}
         const data=await cloudDraftFetch({method:'GET'});
         if(owner!==customerStorageId()||generation!==state.draftGeneration||editSeq!==state.editSeq||window.__UBEE_CUSTOMER_CONTEXT_INVALIDATING)return null;
         state.cloudOwner=owner;applyDraftRevision(data);state.draftConflict=false;
         local=readTabDraft()||readLocalDraft();if(local&&Date.now()-draftTimeMs(local)>CLOUD_DRAFT_TTL_MS)local=null;
         const cloud=data.draft?{...data.draft,_draftId:data.draftId,_localEdit:draftToken(),_cloudRevision:data.revision,_cloudId:data.draftId}:null;
         // Preserve a locally edited conflicting draft for explicit user review, never auto-upload over a newer server revision.
-        if(local&&data.cleared&&[data.draftId,data.clearedDraftId].includes(local._draftId)){if(readLocalDraft()?._localEdit===local._localEdit)localStorage.removeItem(draftKey());removeTabDraft(draftKey(),local._localEdit);local=null;}
+        if(local&&data.cleared&&[data.draftId,data.clearedDraftId].includes(local._draftId)){if(readLocalDraft()?._localEdit===local._localEdit)customerOptionalStorageRemove(draftKey());removeTabDraft(draftKey(),local._localEdit);local=null;}
         const unsynced=local&&local._draftId&&local._cloudId!==local._draftId;
         const selected=local&&(!cloud||unsynced||draftTimeMs(local)>draftTimeMs(cloud))?local:cloud;
         if(selected){if(selected===cloud){if(!readLocalDraft()||readLocalDraft()?._localEdit===local?._localEdit)writeLocalDraft(cloud);}else if(!selected._localEdit){selected._localEdit=draftToken();selected._draftId=draftToken();selected._cloudRevision=data.revision;selected._cloudId=data.draftId;writeTabDraft(selected);writeLocalDraft(selected);}}
@@ -14239,10 +14250,10 @@ const UBeeEnhancements = (() => {
 
   function renderQuickAddresses(){const bar=qs('savedAddressQuickBar'),list=getAddresses();if(!bar)return;bar.classList.toggle('hidden',!list.length);bar.innerHTML=list.map(a=>`<button class="quick-address-chip" type="button" onclick="UBeeEnhancements.applyAddress('${a.id}','dropoff')">${escapeAttr(a.label||'常用地址')}</button>`).join('')}
   function renderAddressManager(){const el=qs('savedAddressList'),list=getAddresses();if(!el)return;el.innerHTML=list.length?list.map(a=>`<div class="saved-address-card"><div class="saved-address-card-head"><div><div class="saved-address-card-title">${escapeAttr(a.label||'常用地址')}</div><div class="saved-address-card-text">${escapeAttr(a.address)}${a.note?`<br>${escapeAttr(a.note)}`:''}${a.phone?`<br>${escapeAttr(a.contact||'聯絡人')}：${escapeAttr(a.phone)}`:''}</div></div><button class="danger-link" type="button" onclick="UBeeEnhancements.deleteAddress('${a.id}')">刪除</button></div><div class="saved-address-actions"><button type="button" onclick="UBeeEnhancements.applyAddress('${a.id}','pickup')">帶入取件</button><button type="button" onclick="UBeeEnhancements.applyAddress('${a.id}','dropoff')">帶入送達</button></div></div>`).join(''):'<div class="empty-state">尚未儲存常用地址。</div>';renderQuickAddresses()}
-  function saveAddressFromManager(){const address=value('customerAddressInput');if(!address){setAddressActionStatus('請輸入完整地址。',true);return}const list=getAddresses();list.unshift({id:uid(),label:value('customerAddressLabelInput')||'常用地址',address,note:value('customerAddressNoteInput'),contact:value('customerAddressContactInput'),phone:value('customerAddressPhoneInput')});saveAddresses(list);['customerAddressLabelInput','customerAddressInput','customerAddressNoteInput','customerAddressContactInput','customerAddressPhoneInput'].forEach(id=>setValue(id,''));renderAddressManager();setAddressActionStatus('地址已儲存。',false)}
+  function saveAddressFromManager(){const address=value('customerAddressInput');if(!address){setAddressActionStatus('請輸入完整地址。',true);return}const list=getAddresses();list.unshift({id:uid(),label:value('customerAddressLabelInput')||'常用地址',address,note:value('customerAddressNoteInput'),contact:value('customerAddressContactInput'),phone:value('customerAddressPhoneInput')});if(!saveAddresses(list)){setAddressActionStatus('裝置儲存空間不可用，地址未儲存；已保留輸入內容。',true);return;}['customerAddressLabelInput','customerAddressInput','customerAddressNoteInput','customerAddressContactInput','customerAddressPhoneInput'].forEach(id=>setValue(id,''));renderAddressManager();setAddressActionStatus('地址已儲存。',false)}
   function saveCurrentRouteAddress(){const address=value('dropoff')||value('pickup');if(!address){setAddressActionStatus('目前訂單尚未填寫地址。',true);return}setValue('customerAddressLabelInput','目前訂單');setValue('customerAddressInput',address);setValue('customerAddressNoteInput',value('dropoff')?value('dropoffAddressNote'):value('pickupAddressNote'));setValue('customerAddressPhoneInput',value('dropoff')?value('dropoffPhone'):value('pickupPhone'));setAddressActionStatus('已帶入目前訂單資料，確認後按「儲存新地址」。',false)}
   function applyAddress(id,target){const a=getAddresses().find(x=>x.id===id);if(!a)return;const pickup=target==='pickup';setValue(pickup?'pickup':'dropoff',a.address);setValue(pickup?'pickupPhone':'dropoffPhone',a.phone);setValue(pickup?'pickupAddressNote':'dropoffAddressNote',a.note);invalidateRoute();invalidateQuote();scheduleRouteRefresh();scheduleQuoteRefresh();scheduleDraft();showHomeTab()}
-  function deleteAddress(id){saveAddresses(getAddresses().filter(x=>x.id!==id));renderAddressManager()}
+  function deleteAddress(id){if(!saveAddresses(getAddresses().filter(x=>x.id!==id))){setAddressActionStatus('裝置儲存空間不可用，地址未刪除。',true);return;}renderAddressManager()}
 
   function addShoppingItem(item={}){state.shoppingItems.push({id:uid(),name:item.name||'',quantity:item.quantity||'1',budget:item.budget||'',replacementPolicy:item.replacementPolicy||'contact'});renderShoppingItems();scheduleDraft()}
   function renderShoppingItems(){const el=qs('shoppingList');if(!el)return;el.innerHTML=state.shoppingItems.map((x,i)=>`<div class="shopping-item"><div class="shopping-item-grid"><input maxlength="80" placeholder="商品名稱／品牌／規格" value="${escapeAttr(x.name)}" oninput="UBeeEnhancements.updateShoppingItem(${i},'name',this.value)"><input inputmode="numeric" maxlength="10" placeholder="數量" value="${escapeAttr(x.quantity)}" oninput="UBeeEnhancements.updateShoppingItem(${i},'quantity',this.value)"><input inputmode="numeric" maxlength="8" placeholder="預算，可不填" value="${escapeAttr(x.budget)}" oninput="UBeeEnhancements.updateShoppingItem(${i},'budget',this.value)"><select onchange="UBeeEnhancements.updateShoppingItem(${i},'replacementPolicy',this.value)"><option value="contact" ${x.replacementPolicy==='contact'?'selected':''}>缺貨請聯絡</option><option value="replace" ${x.replacementPolicy==='replace'?'selected':''}>可接受替代品</option><option value="skip" ${x.replacementPolicy==='skip'?'selected':''}>缺貨就不買</option></select></div><div class="shopping-item-actions"><button class="danger-link" type="button" onclick="UBeeEnhancements.removeShoppingItem(${i})">移除</button></div></div>`).join('')||'<div class="empty-state">尚未新增商品；可直接使用備註描述簡單任務。</div>'}
@@ -14260,7 +14271,7 @@ const UBeeEnhancements = (() => {
 
   function applyOrder(order){serviceGroup=order.serviceGroup||'send';renderServiceGrid(serviceGroup);const candidate=(serviceGroups[serviceGroup]||[]).find(x=>x.title===(order.serviceType||''))||(serviceGroups[serviceGroup]||[])[0];if(candidate){serviceType=candidate.title;renderCategoryBox(candidate)}serviceCategory=order.serviceCategory||serviceCategory;serviceMode=resolveClientServiceMode(serviceGroup,order.serviceType||serviceType);speedType=order.speedType||order.speed||'standard';orderTimingType=order.orderTimingType||'immediate';scheduleGoal=order.scheduleGoal||'pickup_at';setValue('pickup',order.pickup||order.pickupAddress);setValue('dropoff',order.dropoff||order.dropoffAddress);setValue('pickupPhone','');setValue('dropoffPhone','');setValue('pickupAddressNote',order.pickupAddressNote||'');setValue('dropoffAddressNote',order.dropoffAddressNote||'');setValue('note',order.note||order.item||'');setValue('advancePayment','0');state.shoppingItems=Array.isArray(order.shoppingItems)?order.shoppingItems.map(x=>({...x,id:uid()})):[];renderShoppingItems();updateTaskPathText();applyDynamicFields();selectOrderTimingType(orderTimingType);invalidateRoute();invalidateQuote();showHomeTab();scheduleRouteRefresh();scheduleQuoteRefresh();scheduleDraft()}
   function reorder(id){const order=state.lastOrders.get(id);if(order)applyOrder(order)}
-  function openOrder(id){const order=state.lastOrders.get(id);if(!order||!selectCustomerTrackingOrder(id))return;currentOrderData={...order,id};window.__ubeeCustomerSelectedTracking=null;localStorage.setItem(customerScopedKey('ubee_current_order_id'),id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
+  function openOrder(id){const order=state.lastOrders.get(id);if(!order||!selectCustomerTrackingOrder(id))return;currentOrderData={...order,id};window.__ubeeCustomerSelectedTracking=null;customerOptionalStorageSet(customerScopedKey('ubee_current_order_id'),id);setOrderNo(id);showOnlyStep(5);renderTimeline(order.status||'pending_payment',order);startOrderListener(id)}
   function renderOrderCards(el,orders,emptyText){if(!el)return;if(!orders.length){el.textContent=emptyText;return}state.lastOrders.clear();orders.forEach(o=>state.lastOrders.set(o.id,o));el.innerHTML=orders.map(o=>{const pickup=o.pickup||o.pickupAddress||'-',dropoff=o.dropoff||o.dropoffAddress||'-',total=getCustomerPayableTotal(o),status=getStatusLabel(o.status),done=['completed','done'].includes(String(o.status));return `<div class="order-history-card"><div style="font-size:16px;font-weight:1000">${escapeAttr(customerBrandDisplayV18(o.serviceType||'iUBee 跑腿任務'))}</div><div class="field-help">${escapeAttr(status)}・${escapeAttr(formatOrderTime(o.createdAtMs||o.createdAt||o.updatedAtMs||o.updatedAt))}<br>${escapeAttr(pickup)}${customerLifecycleSingleSite(o)?'':` → ${escapeAttr(dropoff)}`}<br>${renderCustomerOrderListEtaHtml(o)}金額：${total!==null?`NT$${Math.round(total)}`:'金額確認中'}</div><div class="order-card-actions"><button type="button" onclick="UBeeEnhancements.openOrder('${o.id}')">查看明細</button>${done?`<button type="button" onclick="UBeeEnhancements.reorder('${o.id}')">再叫一次</button>`:''}</div></div>`}).join('')}
 
   async function beforeCreate(){clearFieldErrors();renderSystemCheck();return true}
@@ -15815,7 +15826,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   <div class="flow-scroll ubee-v17-scroll"><section class="ubee-v17-about"><div aria-hidden="true">🔔</div><h2>目前尚無通知</h2><p>完成首次下單並建立安全訂單憑證後，可在這裡查看與此裝置相關的訂單通知。</p><button class="ubee-v17-hero-button" type="button" data-v17-action="home">返回首頁</button></section></div>
 </section>
 <!-- V1.7.1 RC1 | single five-entry My Center -->
-<section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17My" id="flowPageMyV17" aria-label="我的"><header class="ubee-v17-native-title"><strong>我的</strong></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><div class="ubee-v17-native-brand"><div class="ubee-v17-native-mark" aria-hidden="true"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span></div><div><strong>歡迎使用 iUBee</strong><small>免註冊，輕鬆使用跑腿服務</small></div></div><div class="ubee-v17-native-group ubee-v17-native-simple"><button type="button" class="ubee-v17-native-item" data-v17-action="addresses"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span class="ubee-v17-native-item-content"><strong>常用地址</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="backup"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="ubee-v17-native-item-content"><strong>訂單備援</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="settings"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="10" cy="18" r="2" fill="white"/></svg></span><span class="ubee-v17-native-item-content"><strong>使用設定</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="help"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13v-2a9 9 0 0 1 18 0v5a4 4 0 0 1-4 4h-3"/><rect x="3" y="11" width="4" height="6" rx="1"/><rect x="17" y="11" width="4" height="6" rx="1"/></svg></span><span class="ubee-v17-native-item-content"><strong>幫助中心</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="about"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg></span><span class="ubee-v17-native-item-content"><strong>關於 iUBee</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p class="ubee-v17-rc5-version">iUBee 跑腿 · V1.8.0 RC3-HF2</p></div></section>
+<section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17My" id="flowPageMyV17" aria-label="我的"><header class="ubee-v17-native-title"><strong>我的</strong></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><div class="ubee-v17-native-brand"><div class="ubee-v17-native-mark" aria-hidden="true"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span></div><div><strong>歡迎使用 iUBee</strong><small>免註冊，輕鬆使用跑腿服務</small></div></div><div class="ubee-v17-native-group ubee-v17-native-simple"><button type="button" class="ubee-v17-native-item" data-v17-action="addresses"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span><span class="ubee-v17-native-item-content"><strong>常用地址</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="backup"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6Z"/><path d="m9 12 2 2 4-4"/></svg></span><span class="ubee-v17-native-item-content"><strong>訂單備援</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="settings"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2" fill="white"/><circle cx="15" cy="12" r="2" fill="white"/><circle cx="10" cy="18" r="2" fill="white"/></svg></span><span class="ubee-v17-native-item-content"><strong>使用設定</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="help"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13v-2a9 9 0 0 1 18 0v5a4 4 0 0 1-4 4h-3"/><rect x="3" y="11" width="4" height="6" rx="1"/><rect x="17" y="11" width="4" height="6" rx="1"/></svg></span><span class="ubee-v17-native-item-content"><strong>幫助中心</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" data-v17-action="about"><span class="ubee-v17-native-icon"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></svg></span><span class="ubee-v17-native-item-content"><strong>關於 iUBee</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p class="ubee-v17-rc5-version">iUBee 跑腿 · V1.8.0 RC4</p></div></section>
 <section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17Addresses" id="flowPageV17AddressesV17" aria-label="常用地址"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>常用地址</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><p class="ubee-v17-native-footnote">管理常用取送地址，不會變更目前編輯中的訂單。</p><div id="myAddressStatus" class="ubee-v17-native-footnote" role="status" aria-live="polite"></div><div class="ubee-v17-native-group ubee-v17-native-simple"><div id="myAddressList"></div><div id="myLocalAddressNotice" class="ubee-v17-native-footnote"></div></div><button id="myAddressAdd" class="ubee-v17-native-primary" type="button">＋ 新增常用地址</button><button id="myAddressRefresh" class="ubee-v17-native-item" type="button">重新整理</button><form id="myAddressForm" hidden class="ubee-my-address-form"><h2 id="myAddressFormTitle">新增地址</h2><label>名稱<input id="myAddressLabel" maxlength="40" placeholder="家、公司、店家" autocomplete="off"></label><label>完整地址<input id="myAddressText" maxlength="240" required placeholder="縣市、行政區、路段、門牌" autocomplete="off"></label><label>門牌、樓層及補充說明<input id="myAddressNote" maxlength="160"></label><label>聯絡人（選填）<input id="myAddressContact" maxlength="60"></label><label>聯絡電話（選填）<input id="myAddressPhone" inputmode="tel" maxlength="20" autocomplete="tel"></label><p id="myAddressFormStatus" role="status" aria-live="polite"></p><button id="myAddressSave" class="ubee-v17-native-primary" type="submit">儲存</button><button id="myAddressCancel" class="ubee-v17-native-item" type="button">取消</button></form></div></section>
 <section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17Backup" id="flowPageBackupV17" aria-label="訂單備援"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>訂單備援</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><p class="ubee-v17-native-footnote">換手機或清除網站資料前，請先產生並妥善保存備援碼。</p><div class="ubee-v17-native-group ubee-v17-native-simple"><button type="button" class="ubee-v17-native-item" id="guestRecoveryIssue"><span class="ubee-v17-native-item-content"><strong>產生訂單備援碼（選用）</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><button type="button" class="ubee-v17-native-item" id="guestRecoveryOpen"><span class="ubee-v17-native-item-content"><strong>恢復既有訂單</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p class="ubee-v17-native-footnote">備援碼等同訂單存取權限，請勿分享。恢復後原裝置憑證將失效；備援碼僅能使用一次。</p></div></section>
 <section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17Settings" id="flowPageSettingsV17" aria-label="使用設定"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>使用設定</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"> <h2 class="ubee-v17-native-group-title">定位與服務地區</h2>
@@ -15830,7 +15841,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <label class="ubee-v17-native-switch-row" for="ubeeV17LargeText"><span class="ubee-v17-native-item-content"><strong>加大文字</strong></span><input aria-label="加大文字" id="ubeeV17LargeText" role="switch" type="checkbox"/></label>
 </div><div class="ubee-v17-native-group ubee-v17-native-simple"><button type="button" class="ubee-v17-native-item" data-v17-action="reset-display"><span class="ubee-v17-native-item-content"><strong>重設顯示偏好</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button></div><p id="ubeeV17ResetDisplayStatus" class="ubee-v17-native-footnote" role="status"></p><p class="ubee-v17-native-footnote">重設顯示偏好不會刪除訂單、地址或訪客憑證。</p></div></section>
 <section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17Help" id="flowPageHelpV17" aria-label="幫助中心"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>幫助中心</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>需要協助？</strong><p>訂單問題請準備訂單編號、發生時間及必要截圖。意見回饋也可直接聯絡官方客服；不要提供備援碼或敏感資料。</p><button type="button" class="ubee-v17-native-primary" data-v17-action="open-support-site">聯絡官方客服</button></div></div><h2 class="ubee-v17-native-group-title">常見問題</h2><div class="ubee-v17-native-faq"><details><summary>下單與服務</summary><div class="ubee-v17-native-info-row"><strong>幫我送</strong><p>依訂單所選項目配送文件、包裹或物品。實際承接範圍須符合物品與車輛限制。</p></div><div class="ubee-v17-native-info-row"><strong>幫我取</strong><p>依指定地點協助取件；須提供必要的取件資訊。</p></div><div class="ubee-v17-native-info-row"><strong>幫我買</strong><p>依購物清單代買商品或餐點；商品費與代墊額度需依正式下單規則處理。</p></div><div class="ubee-v17-native-info-row"><strong>幫排隊</strong><p>提供可合法代排的現場排隊需求；實際服務時間、是否可代排須經確認。</p></div><div class="ubee-v17-native-info-row"><strong>全能跑腿</strong><p>其他生活代辦需求；由系統與小U判斷是否可安全、合法承接。</p></div><div class="ubee-v17-native-info-row"><strong>代駕</strong><p>依目前系統提供的實際服務規則為準；不代表本平台已開放任何未經確認的載客服務。</p></div><div class="ubee-v17-native-info-row"><strong>禁止或不適合的需求</strong><p>不得提出違法、危險或侵犯他人權益的委託。高風險、受限制或資料不足的任務可能無法承接。</p></div><div class="ubee-v17-native-info-row"><strong>沒有會員也能下單嗎？</strong><p>可以。直接從「首頁」選擇服務並填寫訂單，不需要先註冊或登入。首次送單仍須提供必要聯絡資料與同意條款，系統會建立安全的訪客訂單憑證；這不等於手機門號已完成本人驗證。</p></div><div class="ubee-v17-native-info-row"><strong>要如何建立跑腿訂單？</strong><p>打開「首頁」，選擇需要的小U服務，填寫服務地點、任務內容及時間，依畫面步驟確認正式估價後送出。</p></div><div class="ubee-v17-native-info-row"><strong>預約訂單與即時訂單有什麼差別？</strong><p>即時單依當時接單與派單狀況安排；預約單依系統提供的預約時間與承接流程處理。預約時間不等於保證一定能在該時間完成，請查看訂單狀態。</p></div><div class="ubee-v17-native-info-row"><strong>預約時間是否保證一定有人接單？</strong><p>不保證。預約仍受服務地區、小U承接情況與任務條件影響，請以訂單狀態為準。</p></div></details><details><summary>計價與付款</summary><div class="ubee-v17-native-info-row"><strong>系統服務費如何計算？</strong><p>費用由正式後端依服務類型、路線及其他適用條件計算，請以送單前的確認頁估價為準。代墊與額外費用須依實際訂單規則處理。</p></div><div class="ubee-v17-native-info-row"><strong>有第二個送達地點可以填嗎？</strong><p>支援第二站的服務可在下單流程填寫；額外費用會依適用的路線距離和服務規則估算。部分服務不適用相同計價方式，請以正式確認頁為準。</p></div><div class="ubee-v17-native-info-row"><strong>代買商品費包含在跑腿費裡嗎？</strong><p>不一定。商品費與跑腿服務費應依訂單確認畫面分開核對；實際代墊或支付方式以訂單支援的選項為準。</p></div></details><details><summary>取消與退款</summary><div class="ubee-v17-native-info-row"><strong>送出訂單後還能修改或取消嗎？</strong><p>請進入「訂單」查看目前狀態及畫面提供的操作。是否允許修改、取消及相關費用，依訂單當下狀態與後端規則決定。</p></div></details><details><summary>訂單與配送進度</summary><div class="ubee-v17-native-info-row"><strong>如何查看訂單的最新進度？</strong><p>請使用底部「訂單」分頁，點選想查看的訂單。僅能查閱目前裝置或有效訂單憑證有權限存取的訂單。</p></div><div class="ubee-v17-native-info-row"><strong>換手機後能看到舊訂單嗎？</strong><p>訪客訂單會受到裝置及安全憑證保護；更換裝置後不能只憑手機號碼取回其他訂單。請先使用「我的 → 訂單備援」保存備援碼，再於新裝置恢復；如需協助請聯絡客服。</p></div><div class="ubee-v17-native-info-row"><strong>如何聯絡正在服務的小U？</strong><p>請先查看訂單詳情是否提供當前可用的聯絡或協助方式。若沒有，使用 iUBee 官方客服管道並提供訂單編號，不要在公開留言透露個資。</p></div></details><details><summary>定位與通知</summary><div class="ubee-v17-native-info-row"><strong>沒有顯示我的位置怎麼辦？</strong><p>前往「我的 → 使用設定」，確認自動取得目前位置已開啟。iPhone 仍需允許 iUBee 使用定位；若已拒絕，請到裝置設定調整，或手動選擇服務城市。GPS 位置不會自動取代訂單的取件地址。</p></div><div class="ubee-v17-native-info-row"><strong>沒有收到推播是不是訂單失敗？</strong><p>不是。推播可能受裝置權限、網路或系統支援影響；請以「訂單」頁面的實際紀錄與狀態為準，通知中心也可查看可用的訊息。</p></div><div class="ubee-v17-native-info-row"><strong>我要如何提出問題或意見？</strong><p>請直接使用本頁官方客服入口，說明問題或建議。請勿提供備援碼、完整證件或付款敏感資料。</p></div></details></div><p class="ubee-v17-native-footnote">費用、可承接服務、取消及退款以實際訂單與正式規則為準。緊急安全事故請優先聯絡當地緊急服務。</p></div></section>
-<section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17About" id="flowPageAboutV17" aria-label="關於 iUBee"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>關於 iUBee</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><div class="ubee-v17-native-brand"><div class="ubee-v17-native-mark" aria-hidden="true"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span></div><div><strong>iUBee 跑腿</strong><small>生活跑腿服務</small></div></div><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-key-value"><span>用戶端版本</span><strong>V1.8.0 RC3-HF2</strong></div><div class="ubee-v17-native-key-value"><span>使用方式</span><strong>免登入直接下單</strong></div><button type="button" class="ubee-v17-native-item" data-v17-action="check-update"><span class="ubee-v17-native-item-content"><strong>檢查更新</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><p id="ubeeV17UpdateStatus" class="ubee-v17-native-footnote" role="status">尚未檢查更新。</p></div><h2 class="ubee-v17-native-group-title">資訊與安全</h2><div class="ubee-v17-native-faq"><details id="myLegal"><summary>服務條款（摘要）</summary><h2 class="ubee-v17-native-group-title">文件閱讀</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>服務條款</strong><p>下單前應閱讀正式系統在訂單確認流程提供的服務規則與付款同意資訊。本頁未擅自將簡化摘要冒充完整正式條款。</p></div><div class="ubee-v17-native-info-row"><strong>隱私權資訊</strong><p>平台蒐集及處理聯絡資料、訂單內容與必要裝置憑證，以提供下單、派單、通知及客服等功能；完整適用文件須由平台正式發布並確認版本。</p></div><button class="ubee-v17-native-item" data-v17-action="home" type="button"><span class="ubee-v17-native-icon"><svg aria-hidden="true" class="ubee-v17-native-svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24"><path d="M6 2h9l4 4v16H6V2ZM15 2v5h4M9 12h7M9 16h7"></path></svg></span><span class="ubee-v17-native-item-content"><strong>返回首頁查看下單確認資訊</strong></span><span class="ubee-v17-native-chevron"><svg aria-hidden="true" class="ubee-v17-native-svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></svg></span></button></div><p class="ubee-v17-native-footnote">正式政策全文與生效日期尚須由營運方提供。本頁僅為摘要，正式文件須由營運方提供。</p><h2 class="ubee-v17-native-group-title">使用服務前請注意</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>資訊真實完整</strong><p>建立任務時請提供正確地址、聯絡資訊與委託內容；內容不明或超出服務能力的任務，可能無法安排承接。</p></div><div class="ubee-v17-native-info-row"><strong>費用及同意</strong><p>請在送單前核對系統顯示的費用、付款與確認資訊；實際權利義務以當時適用的正式服務條款及訂單紀錄為準。</p></div><div class="ubee-v17-native-info-row"><strong>取消與異常</strong><p>取消、修改、爭議及可能產生的費用，應依訂單狀態、正式規則及客服處理程序確認。</p></div><div class="ubee-v17-native-info-row"><strong>文件效力</strong><p>以上是方便理解的使用提醒，並非新增或取代正式服務條款。正式條款全文、生效日期與隱私政策，須由營運方核准並發布。</p></div></div><h2 class="ubee-v17-native-group-title">使用提醒</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>服務雙方的基本責任</strong><p>委託人應提供正確地址、聯絡方式及合法明確的委託需求；小U是否承接及實際完成時間，依任務條件與系統狀態確認。</p></div><div class="ubee-v17-native-info-row"><strong>正式文件效力</strong><p>本頁是服務使用摘要，並非經核准的完整法律條款。正式條款、生效日期與法律權利義務，仍須以營運方正式公布文件為準。</p></div></div></details><details id="myPrivacy"><summary>隱私政策（摘要）</summary><h2 class="ubee-v17-native-group-title">訂單資料與安全</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>訪客訂單憑證</strong><p>下單使用安全 Session 確認訂單存取權限。這不是會員註冊，也不代表手機號碼已本人驗證。</p></div><div class="ubee-v17-native-info-row"><strong>更換裝置或清除網站資料</strong><p>請勿把清除瀏覽器 Cookie 或網站資料當作一般清理操作；這可能使你無法從裝置直接開啟原有訂單。</p></div><div class="ubee-v17-native-info-row"><strong>個人資料請求</strong><p>如需查詢、更正或申請處理平台持有的個人資料，請透過客服與平台確認正式程序。</p></div></div><h2 class="ubee-v17-native-group-title">定位與資料使用</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>裝置位置</strong><p>只有在開啟自動定位並取得裝置授權後，客戶端才會主動取得位置。首頁僅顯示簡短縣市與行政區；使用者可關閉自動定位或手動選擇服務城市。</p></div><div class="ubee-v17-native-info-row"><strong>必要聯絡資料</strong><p>免登入下單仍須提供任務所需的聯絡人、電話與取送地址，以便處理委託、配送、通知與必要的客服事項。</p></div><div class="ubee-v17-native-info-row"><strong>訂單存取</strong><p>訪客訂單依既有安全憑證限制存取；請勿分享含有訂單存取資訊的私人連結，也不要隨意清除瀏覽器網站資料。</p></div><div class="ubee-v17-native-info-row"><strong>正式政策</strong><p>本頁為功能及資料保護說明，不代替平台正式發布的完整隱私權政策；資料保留期限、法定權利及正式聯絡窗口仍以有效政策為準。</p></div></div><h2 class="ubee-v17-native-group-title">使用提醒</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>定位權限管理</strong><p>定位由裝置或瀏覽器控制；可在「我的 → 使用設定」關閉自動取得位置，或至裝置設定撤回權限。</p></div><div class="ubee-v17-native-info-row"><strong>資料安全提醒</strong><p>不要向他人提供簡訊驗證碼、金融卡完整資訊、訪客訂單憑證或私人訂單連結。</p></div></div></details><details id="myInstall"><summary>安裝與使用方式</summary><p>iPhone Web Clip 描述檔與用戶端程式分開管理，請從 iUBee 正式來源安裝。支援的瀏覽器可依介面加入主畫面。</p></details></div><p class="ubee-v17-native-footnote">版本僅代表目前載入的用戶端；實際服務狀態以伺服器為準。</p></div></section>
+<section class="flow-page ubee-v17-page ubee-v17-native-page" data-page="v17About" id="flowPageAboutV17" aria-label="關於 iUBee"><header class="ubee-v17-native-subhead"><button type="button" class="ubee-v17-native-back" data-v17-action="back-my" aria-label="返回我的"><svg class="ubee-v17-native-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg><span>我的</span></button><strong>關於 iUBee</strong><span aria-hidden="true"></span></header><div class="flow-scroll ubee-v17-scroll ubee-v17-native-scroll"><div class="ubee-v17-native-brand"><div class="ubee-v17-native-mark" aria-hidden="true"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span></div><div><strong>iUBee 跑腿</strong><small>生活跑腿服務</small></div></div><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-key-value"><span>用戶端版本</span><strong>V1.8.0 RC4</strong></div><div class="ubee-v17-native-key-value"><span>使用方式</span><strong>免登入直接下單</strong></div><button type="button" class="ubee-v17-native-item" data-v17-action="check-update"><span class="ubee-v17-native-item-content"><strong>檢查更新</strong></span><span class="ubee-v17-native-chevron" aria-hidden="true">›</span></button><p id="ubeeV17UpdateStatus" class="ubee-v17-native-footnote" role="status">尚未檢查更新。</p></div><h2 class="ubee-v17-native-group-title">資訊與安全</h2><div class="ubee-v17-native-faq"><details id="myLegal"><summary>服務條款（摘要）</summary><h2 class="ubee-v17-native-group-title">文件閱讀</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>服務條款</strong><p>下單前應閱讀正式系統在訂單確認流程提供的服務規則與付款同意資訊。本頁未擅自將簡化摘要冒充完整正式條款。</p></div><div class="ubee-v17-native-info-row"><strong>隱私權資訊</strong><p>平台蒐集及處理聯絡資料、訂單內容與必要裝置憑證，以提供下單、派單、通知及客服等功能；完整適用文件須由平台正式發布並確認版本。</p></div><button class="ubee-v17-native-item" data-v17-action="home" type="button"><span class="ubee-v17-native-icon"><svg aria-hidden="true" class="ubee-v17-native-svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24"><path d="M6 2h9l4 4v16H6V2ZM15 2v5h4M9 12h7M9 16h7"></path></svg></span><span class="ubee-v17-native-item-content"><strong>返回首頁查看下單確認資訊</strong></span><span class="ubee-v17-native-chevron"><svg aria-hidden="true" class="ubee-v17-native-svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.9" viewbox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></svg></span></button></div><p class="ubee-v17-native-footnote">正式政策全文與生效日期尚須由營運方提供。本頁僅為摘要，正式文件須由營運方提供。</p><h2 class="ubee-v17-native-group-title">使用服務前請注意</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>資訊真實完整</strong><p>建立任務時請提供正確地址、聯絡資訊與委託內容；內容不明或超出服務能力的任務，可能無法安排承接。</p></div><div class="ubee-v17-native-info-row"><strong>費用及同意</strong><p>請在送單前核對系統顯示的費用、付款與確認資訊；實際權利義務以當時適用的正式服務條款及訂單紀錄為準。</p></div><div class="ubee-v17-native-info-row"><strong>取消與異常</strong><p>取消、修改、爭議及可能產生的費用，應依訂單狀態、正式規則及客服處理程序確認。</p></div><div class="ubee-v17-native-info-row"><strong>文件效力</strong><p>以上是方便理解的使用提醒，並非新增或取代正式服務條款。正式條款全文、生效日期與隱私政策，須由營運方核准並發布。</p></div></div><h2 class="ubee-v17-native-group-title">使用提醒</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>服務雙方的基本責任</strong><p>委託人應提供正確地址、聯絡方式及合法明確的委託需求；小U是否承接及實際完成時間，依任務條件與系統狀態確認。</p></div><div class="ubee-v17-native-info-row"><strong>正式文件效力</strong><p>本頁是服務使用摘要，並非經核准的完整法律條款。正式條款、生效日期與法律權利義務，仍須以營運方正式公布文件為準。</p></div></div></details><details id="myPrivacy"><summary>隱私政策（摘要）</summary><h2 class="ubee-v17-native-group-title">訂單資料與安全</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>訪客訂單憑證</strong><p>下單使用安全 Session 確認訂單存取權限。這不是會員註冊，也不代表手機號碼已本人驗證。</p></div><div class="ubee-v17-native-info-row"><strong>更換裝置或清除網站資料</strong><p>請勿把清除瀏覽器 Cookie 或網站資料當作一般清理操作；這可能使你無法從裝置直接開啟原有訂單。</p></div><div class="ubee-v17-native-info-row"><strong>個人資料請求</strong><p>如需查詢、更正或申請處理平台持有的個人資料，請透過客服與平台確認正式程序。</p></div></div><h2 class="ubee-v17-native-group-title">定位與資料使用</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>裝置位置</strong><p>只有在開啟自動定位並取得裝置授權後，客戶端才會主動取得位置。首頁僅顯示簡短縣市與行政區；使用者可關閉自動定位或手動選擇服務城市。</p></div><div class="ubee-v17-native-info-row"><strong>必要聯絡資料</strong><p>免登入下單仍須提供任務所需的聯絡人、電話與取送地址，以便處理委託、配送、通知與必要的客服事項。</p></div><div class="ubee-v17-native-info-row"><strong>訂單存取</strong><p>訪客訂單依既有安全憑證限制存取；請勿分享含有訂單存取資訊的私人連結，也不要隨意清除瀏覽器網站資料。</p></div><div class="ubee-v17-native-info-row"><strong>正式政策</strong><p>本頁為功能及資料保護說明，不代替平台正式發布的完整隱私權政策；資料保留期限、法定權利及正式聯絡窗口仍以有效政策為準。</p></div></div><h2 class="ubee-v17-native-group-title">使用提醒</h2><div class="ubee-v17-native-group ubee-v17-native-simple"><div class="ubee-v17-native-info-row"><strong>定位權限管理</strong><p>定位由裝置或瀏覽器控制；可在「我的 → 使用設定」關閉自動取得位置，或至裝置設定撤回權限。</p></div><div class="ubee-v17-native-info-row"><strong>資料安全提醒</strong><p>不要向他人提供簡訊驗證碼、金融卡完整資訊、訪客訂單憑證或私人訂單連結。</p></div></div></details><details id="myInstall"><summary>安裝與使用方式</summary><p>iPhone Web Clip 描述檔與用戶端程式分開管理，請從 iUBee 正式來源安裝。支援的瀏覽器可依介面加入主畫面。</p></details></div><p class="ubee-v17-native-footnote">版本僅代表目前載入的用戶端；實際服務狀態以伺服器為準。</p></div></section>
 </div>
 </div>
 <nav aria-label="主要導覽" class="ubee-primary-bottom-nav" id="ubeePersistentBottomNav">
@@ -17137,7 +17148,9 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       state.submitting=true;submitAuthInProgress=false;
       ubeeOrderTransitionRC4.phase('pricing');
       if(typeof createOrder!=='function')throw new Error('正式建單功能尚未載入');
-      createdOrderId=await createOrder({propagateError:true,approvedPricing});
+      const submit=()=>createOrder({propagateError:true,approvedPricing});
+      if(navigator.locks?.request){createdOrderId=await navigator.locks.request('iubee-checkout:'+uid,{ifAvailable:true},lock=>{if(!lock)throw new Error('另一個用戶端視窗正在送單，請先確認該筆訂單。');return submit();});}
+      else createdOrderId=await submit();
       if(!createdOrderId)throw new Error('本次送單未取得訂單編號，請先確認原送單結果。');
       if(String(currentOrderId)!==String(createdOrderId))throw new Error('目前顯示的訂單已變更，請至我的訂單確認原任務。');
       restoreFocus=false;
@@ -17198,7 +17211,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const key=String(statusValue||'').toLowerCase();
     if(isCustomerDriveOrder(order||{})){
       const driveMap={
-        pending_payment:'等待付款',pending_dispatch:'等待小U接單',pending_schedule:'等待代駕媒合',
+        pending_payment:'等待確認現金單',pending_dispatch:'等待小U接單',pending_schedule:'等待代駕媒合',
         scheduled_reserved:'代駕預約已成立',scheduled_confirmed:'代駕預約已確認',merchant_pending:'等待處理',
         accepted:'小U已接單',going_to_pickup:'小U正在前往車輛所在地',heading_to_pickup:'小U正在前往車輛所在地',
         arrived_pickup:'小U已抵達車輛所在地',picked_up:'代駕已開始',
@@ -17209,7 +17222,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       return driveMap[key]||'代駕處理中';
     }
     const map={
-      pending_payment:'等待付款',pending_dispatch:'等待小U接單',pending_schedule:'等待預約媒合',
+      pending_payment:'等待確認現金單',pending_dispatch:'等待小U接單',pending_schedule:'等待預約媒合',
       scheduled_reserved:'預約已保留',scheduled_confirmed:'預約已確認',merchant_pending:'等待處理',
       accepted:'小U已接單',going_to_pickup:'小U正在前往取件',heading_to_pickup:'小U正在前往取件',
       arrived_pickup:'小U已抵達取件點',picked_up:'小U已完成取件',
@@ -19419,7 +19432,28 @@ html,body{
  function navigate(id,source){if(window.UBeePrimaryNavigation?.open)window.UBeePrimaryNavigation.open('notify',{source,notificationId:id});else window.openUBeeNotificationPage?.({notificationId:id});}
  function openFromUrl(){if(deepLinkHandled||!owner())return;const params=new URLSearchParams(location.search),action=String(params.get('action')||params.get('tab')||'').toLowerCase();if(!['notifications','notification','notify'].includes(action))return;deepLinkHandled=true;setTimeout(()=>navigate(String(params.get('notificationId')||'').trim(),'notification-deeplink'),120);}
  function init(){const page=$('flowPageNotifications');if(!page)return;page.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;resetIfOwnerChanged();if(b.id==='ubeeNotificationReadAll')void markAllRead();else if(b.id==='ubeeNotificationRefresh')void refresh();else if(b.id==='ubeeNotificationMore')void more();else if(b.id==='ubeeNotificationDetailBack'){closeDetail();}else if(b.id==='ubeeNotificationRetryRead')void markRead(idOf(detail));else if(b.id==='ubeeNotificationOpenOrder')void openOrderFromNotification(targetOrder(detail));else if(b.dataset.notifyFilter){filter=b.dataset.notifyFilter;render();}else if(b.dataset.notificationId){const n=items.find(x=>idOf(x)===b.dataset.notificationId);openDetail(n);}});refreshSummary(true);openFromUrl();}
- navigator.serviceWorker?.addEventListener?.('message',e=>{const data=e.data||{};if(data.type==='UBEE_CUSTOMER_OPEN_NOTIFICATION')setTimeout(()=>navigate(String(data.notificationId||'').trim(),'notification-push'),80);else if(data.type==='UBEE_CUSTOMER_OPEN_ORDER')void refreshSummary(true);});
+ navigator.serviceWorker?.addEventListener?.('message',e=>{
+   const data=e.data||{},port=e.ports?.[0];
+   if(!['UBEE_CUSTOMER_OPEN_NOTIFICATION','UBEE_CUSTOMER_OPEN_ORDER'].includes(data.type))return;
+   if(!port){ // Existing legacy worker message contract remains supported.
+     if(data.type==='UBEE_CUSTOMER_OPEN_NOTIFICATION')setTimeout(()=>navigate(String(data.notificationId||'').trim(),'notification-push'),80);
+     else void refreshSummary(true);return;
+   }
+   const reply=ok=>{try{port.postMessage({accepted:ok});}catch(_){}finally{try{port.close();}catch(_){}}};
+   try{
+     const workerUrl=new URL(e.source?.scriptURL||'',location.origin);
+     if(workerUrl.origin!==location.origin||workerUrl.pathname!=='/ubee-customer-sw.js'||!owner()||ubeeOrderTransitionRC4.busy()){reply(false);return;}
+     if(data.type==='UBEE_CUSTOMER_OPEN_ORDER'){
+       const id=String(data.orderId||'').trim().toUpperCase();
+       const sameOrder=/^[A-Z0-9_-]{1,80}$/.test(id)&&String(currentOrderId||'').toUpperCase()===id&&document.body.classList.contains('ubee-active-order')&&!!$('step5')?.classList.contains('active');
+       reply(sameOrder);if(sameOrder)void refreshSummary(true);return;
+     }
+     const id=String(data.notificationId||'').trim();
+     if(!/^[A-Za-z0-9_-]{1,200}$/.test(id)||!active()||window.UBeePrimaryNavigation?.getCurrent?.()!=='notify'){reply(false);return;}
+     // Already viewing the notification center; no draft/checkout is replaced.
+     reply(true);setTimeout(()=>navigate(id,'notification-push'),80);
+   }catch(_){reply(false);}
+ });
  const previousAuth=window.onUBeeCustomerAuthenticated;if(typeof previousAuth==='function')window.onUBeeCustomerAuthenticated=async function(){const result=await previousAuth.apply(this,arguments);setTimeout(()=>{refreshSummary(true);openFromUrl();},380);return result;};
  window.addEventListener('focus',()=>refreshSummary(false));document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshSummary(false);});
  window.UBeeCustomerNotificationCenter=Object.freeze({refresh,refreshSummary,markRead,markAllRead,openFromUrl,closeDetail});
@@ -20441,10 +20475,16 @@ function initMyAddresses(){
 
 async function checkRC4Update(){
  const status=document.getElementById('ubeeV17UpdateStatus');if(!status)return;
- status.textContent='正在檢查本裝置的 Service Worker 更新…';
- try{if(!('serviceWorker' in navigator))throw new Error('not supported');const r=await navigator.serviceWorker.getRegistration('/order.html');if(!r){status.textContent='目前沒有取得此頁的 Service Worker 註冊資訊；請確認安裝方式。';return;}await r.update();status.textContent='已向伺服器檢查更新。若有新版，仍須依現有更新流程重新載入；不代表新版本已安裝。';}
- catch(_){status.textContent='更新檢查未完成。請確認網路與安裝環境，稍後再試。';}
+ status.textContent='正在檢查用戶端與通知服務版本…';
+ try{
+   const c=new AbortController(),timer=setTimeout(()=>c.abort(),15000);let latest;
+   try{const r=await fetch('/order.html',{cache:'no-store',credentials:'same-origin',signal:c.signal});if(!r.ok)throw new Error('HTTP '+r.status);const doc=new DOMParser().parseFromString(await r.text(),'text/html');latest=doc.querySelector('meta[name="iubee-customer-ui-release"]')?.content||'';}finally{clearTimeout(timer);}
+   const ui=latest===UBEE_CUSTOMER_RELEASE?'前端版本一致。':latest?'伺服器前端版本不同，請在完成目前操作後重新開啟。':'伺服器未提供新版前端版本標記，請向平台確認。';
+   let sw='';if('serviceWorker' in navigator){try{const r=await navigator.serviceWorker.getRegistration('/order.html');if(r&&new URL(r.scope).pathname==='/order.html'){await r.update();sw=r.waiting?' 通知服務有待啟用更新；請完成目前操作後關閉所有用戶端視窗。':' 已檢查通知服務；不代表新版本已啟用。';}else sw=' 尚無獨立用戶端通知服務。';}catch(_){sw=' 通知服務更新檢查未完成。';}}
+   status.textContent=ui+sw;
+ }catch(_){status.textContent='更新檢查未完成，請確認網路後再試。';}
 }
+
 function resetRC4Display(){
  try{['ubee-customer-reduce-motion','ubee-customer-large-my-text'].forEach(key=>localStorage.removeItem(key));}catch(_){}
  const toggle=document.getElementById('ubeeV17ReduceMotion');if(toggle)toggle.checked=false;
