@@ -1,8 +1,8 @@
 <!DOCTYPE html>
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
-<!-- V1.8.0 RC4-HF1 — Unified Order Detail & Assistance UI (candidate). RC4 integrated baseline; presentation only, API/Manifest/SW contracts unchanged. -->
-<meta name="iubee-customer-ui-release" content="20261210-customer-v1-8-0-rc4-hf1-order-detail-ui">
+<!-- V1.8.0 RC4-HF2 — Unified Native Task Actions & Terminal Display (candidate). Based on RC4-HF1; UI and terminal display only; API/Manifest/SW contracts unchanged. -->
+<meta name="iubee-customer-ui-release" content="20261211-customer-v1-8-0-rc4-hf2-native-task-actions">
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <!-- iUBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
@@ -17,7 +17,7 @@
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="light only" name="color-scheme"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>iUBee 跑腿｜V1.8.0 RC4-HF1 — Unified Order Detail & Assistance UI (TEST)</title>
+<title>iUBee 跑腿｜V1.8.0 RC4-HF2 — Unified Native Task Actions & Terminal Display (TEST)</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -5407,17 +5407,6 @@ body.ubee-my-subpage-open #productionOrderFlow[data-my-section="rewards"] .ubee-
   letter-spacing:2px;
   line-height:1;
 }
-.ubee-rider-rating-open{
-  min-height:44px;
-  margin-top:13px;
-  padding:0 16px;
-  border:0;
-  border-radius:13px;
-  background:#111827;
-  color:#fff;
-  font-size:15px;
-  font-weight:900;
-}
 .ubee-rider-rating-done{
   display:inline-flex;
   align-items:center;
@@ -5662,6 +5651,9 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
   font-weight:950;
 }
 .ubee-rider-rating-submit:disabled{opacity:.42}
+.ubee-rider-rating-later{display:block;width:100%;min-height:44px;margin:4px 0 0;padding:8px 12px;border:0;background:transparent;color:#444b53;font-size:14px!important;font-weight:750;border-radius:10px}
+.ubee-rider-rating-later:disabled{opacity:.45;cursor:default}
+.ubee-rider-rating-later:focus-visible{outline:2px solid #bc8b00;outline-offset:-2px}
 .ubee-rider-rating-footer-tip{
   margin-top:7px;
   text-align:center;
@@ -6665,7 +6657,7 @@ let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('iUBee 訂單憑證連線異常',message)}
 const UBEE_CUSTOMER_RELEASE='20261210-customer-v1-8-0-rc4-reliability-candidate';
-const UBEE_CUSTOMER_UI_RELEASE='20261210-customer-v1-8-0-rc4-hf1-order-detail-ui';
+const UBEE_CUSTOMER_UI_RELEASE='20261211-customer-v1-8-0-rc4-hf2-native-task-actions';
 function customerOptionalStorageGet(key){try{return localStorage.getItem(key);}catch(_){return null;}}
 function customerOptionalStorageSet(key,value){try{localStorage.setItem(key,value);return true;}catch(_){return false;}}
 function customerOptionalStorageRemove(key){try{localStorage.removeItem(key);return true;}catch(_){return false;}}
@@ -7564,6 +7556,11 @@ function renderCustomerOrderListEtaHtml(order = {}){
   return `<span class="ubee-native-order-eta${waiting}"><strong>${escapeHtml(eta.windowText)}</strong><small>${escapeHtml(eta.remainingText)}</small></span>`;
 }
 
+function customerNativeActionIcon(kind){
+  const paths={record:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/>',rating:'<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>',help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4 2l-1.5 1.5V14M12 17h.01"/>',home:'<path d="m3 10 9-7 9 7v10H4V10M9 20v-7h6v7"/>',back:'<path d="M19 12H5m6-6-6 6 6 6"/>',cancel:'<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>'};
+  return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+(paths[kind]||paths.record)+'</svg>';
+}
+
 function renderStep5LiveStatus(order,routeData = null){
   const panel = qs('step5LiveStatusPanel');
   const primaryEl = qs('step5LiveStatusPrimary');
@@ -7574,7 +7571,9 @@ function renderStep5LiveStatus(order,routeData = null){
   if(!panel || !primaryEl || !labelEl || !titleEl || !metaEl) return;
 
   const data = order || currentOrderData || {};
-  const status = String(data.status || 'pending_payment').trim().toLowerCase();
+  const status = getCustomerCanonicalStatus(data,'pending_payment');
+  const displayId=String(data.id||data.orderId||data.orderNo||'').trim().toUpperCase();
+  if(displayId){panel.dataset.orderId=displayId;setOrderNo(displayId);}
   // HF4.4: only show payment confirmation prompts while they remain actionable.
   // This does not alter backend payment state or dispatch.
   const paymentPanel = qs('paymentInfo');
@@ -11182,11 +11181,13 @@ function getFirstMoneyValue(order, fields){
   return null;
 }
 
-function clearCurrentOrderCache(expectedOrderId=currentOrderId){
+function clearCurrentOrderCache(expectedOrderId=currentOrderId,{preserveTerminalDisplay=false}={}){
   const key=customerScopedKey('ubee_current_order_id');
   if(!expectedOrderId||String(localStorage.getItem(key)||'').toUpperCase()===String(expectedOrderId).toUpperCase())localStorage.removeItem(key);
 
   if(expectedOrderId&&currentOrderId&&String(currentOrderId).toUpperCase()!==String(expectedOrderId).toUpperCase())return;
+  const displayPanel=qs('step5LiveStatusPanel');
+  const keepDisplay=preserveTerminalDisplay===true&&Boolean(expectedOrderId)&&String(displayPanel?.dataset.orderId||'')===String(expectedOrderId).trim().toUpperCase()&&['completed','cancelled'].includes(displayPanel?.dataset.status);
   currentOrderId = '';
   currentOrderData = null;
   selectedPaymentMethod = '';
@@ -11203,7 +11204,7 @@ function clearCurrentOrderCache(expectedOrderId=currentOrderId){
 // 同時停止小U即時定位監聽
 stopTrackedRiderListener();
 
-  setOrderNo('-');
+  if(!keepDisplay){setOrderNo('-');if(displayPanel)delete displayPanel.dataset.orderId;window.UBeeCustomerRiderRatingV1?.renderActive?.(null);}
 
   if(qs('paymentInfo')){
     qs('paymentInfo').classList.add('hidden');
@@ -13240,6 +13241,8 @@ function selectCustomerTrackingOrder(orderId){
     renderUBeeOrderWaitingRC4(null);
     selectedPaymentMethod='';
     setOrderNo('-');
+    const panel=qs('step5LiveStatusPanel');if(panel)delete panel.dataset.orderId;
+    window.UBeeCustomerRiderRatingV1?.renderActive?.(null);
   }else if(window.__ubeeCustomerTrackingGate?.stopped){window.__ubeeCustomerTrackingGate=null;}
   currentOrderId=id;
   window.__ubeeCustomerSelectedTracking={id,owner:String(userId||''),previousPointer:customerOptionalStorageGet(customerScopedKey('ubee_current_order_id'))};
@@ -13261,7 +13264,7 @@ function startOrderListener(orderId){
   const tracking={id:safeOrderId,failures:0,nextAt:0,stopped:false,inFlight:false};
   window.__ubeeCustomerTrackingGate=tracking;
   function stop(){stopped=true;tracking.stopped=true;if(timer)clearTimeout(timer);document.removeEventListener('visibilitychange',visibilityHandler);window.removeEventListener('focus',visibilityHandler);window.removeEventListener('pageshow',visibilityHandler);window.removeEventListener('online',visibilityHandler);}
-  function clearMatchingOrder(){if(String(currentOrderId||'').toUpperCase()!==safeOrderId)return;clearCurrentOrderCache();}
+  function clearMatchingOrder(preserveTerminalDisplay=false){if(String(currentOrderId||'').toUpperCase()!==safeOrderId)return;clearCurrentOrderCache(safeOrderId,{preserveTerminalDisplay});}
 
   const poll = async () => {
     if(stopped || tracking.stopped || window.__ubeeCustomerTrackingGate!==tracking || safeOrderId!==String(currentOrderId||'').toUpperCase() || inFlight || tracking.inFlight || Date.now()<tracking.nextAt || document.visibilityState === 'hidden' || !navigator.onLine) return;
@@ -13342,7 +13345,7 @@ function startOrderListener(orderId){
         if(currentCustomerPage === 'customerTasksPage') renderRecentTasks();
 
         // C34: completion/cancellation of an old order must never clear a new task draft.
-        clearMatchingOrder();stop();
+        clearMatchingOrder(true);stop();
       }
     }catch(error){
       if(stopped||window.__ubeeCustomerTrackingGate!==tracking||safeOrderId!==String(currentOrderId||'').toUpperCase())return;
@@ -14747,7 +14750,7 @@ activateUBeeCustomerRuntime().catch(error=>console.warn('用戶端啟動待恢�
       if(typeof renderTimeline === 'function') renderTimeline(getCustomerCanonicalStatus(merged,''),merged);
       if(typeof syncCustomerLiveTracking === 'function') syncCustomerLiveTracking(merged);
       handleOrder(merged,'api');
-      if(['completed','done','cancelled','canceled'].includes(getCustomerCanonicalStatus(merged,''))){gate.stopped=true;clearCurrentOrderCache(id);}
+      if(['completed','done','cancelled','canceled'].includes(getCustomerCanonicalStatus(merged,''))){gate.stopped=true;clearCurrentOrderCache(id,{preserveTerminalDisplay:true});}
       if(!silent && typeof window.showStatus === 'function') window.showStatus('已同步最新任務進度',true);
       return merged;
     }catch(error){
@@ -15145,14 +15148,33 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 .ubee-native-photo-timeline{margin:0 0 18px;border-left:2px solid #e2e4e7;padding-left:14px}.ubee-native-photo-event{position:relative;padding:0 0 18px}.ubee-native-photo-event:last-child{padding-bottom:0}.ubee-native-photo-event::before{content:"";position:absolute;left:-20px;top:4px;width:10px;height:10px;border-radius:50%;background:var(--flow-accent-strong);box-shadow:0 0 0 4px #fff}
 .ubee-native-photo-event-head{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.ubee-native-photo-event-head strong{font-size:15px;font-weight:800}.ubee-native-photo-event-head span{color:var(--flow-muted);font-size:13px;font-weight:650}
 .ubee-native-photo-event img{display:block;width:100%;max-height:380px;object-fit:cover;margin-top:9px;border:1px solid var(--flow-line);border-radius:14px;background:#f2f3f4}
-.ubee-native-photo-empty{padding:13px 14px;border:1px solid var(--flow-line);border-radius:16px;background:#fff;color:var(--flow-muted);font-size:14px;line-height:1.6}.ubee-native-detail-back{margin-top:4px}
+.ubee-native-photo-empty{padding:13px 14px;border:1px solid var(--flow-line);border-radius:16px;background:#fff;color:var(--flow-muted);font-size:14px;line-height:1.6}
 #flowPageProfileDetail .ubee-order-detail-sync{margin:0 2px 12px;color:var(--flow-muted);font-size:13px;line-height:1.6}
 #flowPageProfileDetail .ubee-order-detail-sync:empty{display:none}
-#flowPageProfileDetail .ubee-order-assist-card{padding:14px;display:grid;gap:10px}
-#flowPageProfileDetail .ubee-order-assist-copy{margin:0;color:var(--flow-muted);font-size:14px;line-height:1.65;overflow-wrap:anywhere}
-#flowPageProfileDetail .ubee-order-assist-card button{margin:0;width:100%;min-height:48px;overflow-wrap:anywhere}
-#flowPageProfileDetail .ubee-order-assist-card .ubee-customer-cancel-primary{padding:8px 10px;text-align:center}
-#flowPageProfileDetail .ubee-order-assist-id{font-size:13px;color:var(--flow-muted);overflow-wrap:anywhere}
+/* HF2: one compact action-row system; do not override transactional primary buttons. */
+#productionOrderFlow .ubee-native-action-group{display:grid;gap:0;min-width:0;overflow:hidden;border:1px solid var(--flow-line);border-radius:14px;background:#fff}
+#productionOrderFlow .ubee-native-action-group[hidden],#productionOrderFlow .ubee-native-action-row[hidden]{display:none!important}
+#productionOrderFlow .ubee-native-action-row{box-sizing:border-box;display:grid;grid-template-columns:24px minmax(0,1fr) 12px;align-items:center;gap:10px;text-align:left;width:100%;min-width:0;min-height:48px;padding:10px 12px;margin:0;border:0;border-radius:0;background:#fff;color:#17191c;font-size:14px!important;line-height:1.4;font-weight:750;cursor:pointer;touch-action:manipulation}
+#productionOrderFlow .ubee-native-action-row+.ubee-native-action-row{border-top:1px solid #eef0f1}
+#productionOrderFlow .ubee-native-action-row:active{background:#f6f6f7}
+#productionOrderFlow .ubee-native-action-row:focus-visible{outline:2px solid #bc8b00;outline-offset:-3px}
+#productionOrderFlow .ubee-native-action-row:disabled{opacity:.5;cursor:default}
+#productionOrderFlow .ubee-native-action-row>svg{width:20px;height:20px;stroke:#555b62;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#productionOrderFlow .ubee-native-action-row>span{min-width:0;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-action-row small{display:block;font-size:12px;line-height:1.45;font-weight:650;color:#73787e;margin-top:2px}
+#productionOrderFlow .ubee-native-action-row::after{content:"";width:7px;height:7px;border-top:1.7px solid #85898e;border-right:1.7px solid #85898e;transform:rotate(45deg);justify-self:center}
+#productionOrderFlow .ubee-native-action-row.is-danger{color:#b42318}
+#productionOrderFlow .ubee-native-action-row.is-danger>svg{stroke:#b42318}
+#productionOrderFlow #iubeeCompletionActions{margin-top:12px;border:0;border-top:1px solid var(--flow-line);border-radius:0}
+#productionOrderFlow #iubeeCompletionActions .ubee-native-action-row{padding-left:0;padding-right:0}
+#productionOrderFlow .ubee-order-assist-card{padding:0;display:grid;gap:0}
+#productionOrderFlow .ubee-order-assist-copy{margin:0;padding:13px 13px 5px;color:var(--flow-muted);font-size:14px;line-height:1.65;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-order-assist-id{padding:0 13px 12px;font-size:13px;color:var(--flow-muted);overflow-wrap:anywhere}
+#productionOrderFlow .ubee-order-assist-card>.ubee-native-action-group{border:0;border-top:1px solid #eef0f1;border-radius:0}
+#productionOrderFlow .ubee-rider-rating-card>.ubee-native-action-group{margin-top:12px}
+#productionOrderFlow .ubee-native-detail-back{margin-top:4px}
+#productionOrderFlow .ubee-customer-rider-copy span[hidden]{display:none!important}
+
 @media(max-width:340px){#flowPageProfileDetail .ubee-native-detail-row{grid-template-columns:minmax(0,1fr);gap:3px}#flowPageProfileDetail .ubee-native-order-summary{flex-wrap:wrap}#flowPageProfileDetail .ubee-native-order-summary-amount{text-align:left;max-width:100%}}
 @media (max-width:380px){#productionOrderFlow .ubee-native-active-map-shell{height:285px}}
 
@@ -15730,7 +15752,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <article id="ubeeNotificationDetailContent"></article>
 <p id="ubeeNotificationDetailStatus" class="ubee-notify-status" role="status" aria-live="polite"></p>
 <button id="ubeeNotificationRetryRead" class="ubee-notify-more" type="button" hidden>重試標記已讀</button>
-<button id="ubeeNotificationOpenOrder" class="ubee-notify-order" type="button" hidden>查看任務進度</button>
+<div class="ubee-native-action-group ubee-notify-order-group" id="ubeeNotificationOrderActionGroup"><button id="ubeeNotificationOpenOrder" class="ubee-native-action-row" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>查看任務進度</span></button></div>
 </div>
 </div>
 </section>
@@ -15764,6 +15786,10 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <p id="ubeeRC4HF1RadarLegend">光點為動畫示意，非實際小U位置或人數。</p>
 <p id="ubeeRC4OfflineHint">目前連線中斷，以上為最後已知狀態。</p>
 <div class="ubee-native-active-kicker"><span>訂單編號</span><strong id="orderNo">-</strong></div>
+</div>
+<div id="iubeeCompletionActions" class="ubee-native-action-group" aria-label="任務結案操作" hidden>
+<button id="iubeeCompletionRecordAction" class="ubee-native-action-row" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>查看任務結案紀錄</span></button>
+<button id="iubeeCompletionRateAction" class="ubee-native-action-row" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></svg><span>評價本次服務 <small>選填</small></span></button>
 </div>
 </section>
 
@@ -15827,7 +15853,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div id="flowProfileDetailList"></div>
 <div id="flowProfileDetailPhotos"></div>
 <div id="flowProfileDetailActions"></div>
-<button class="flow-secondary ubee-native-detail-back" data-go="tasksRoot" type="button">返回訂單列表</button>
+<div class="ubee-native-action-group ubee-native-detail-back"><button class="ubee-native-action-row" data-go="tasksRoot" type="button"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M19 12H5m6-6-6 6 6 6"/></svg><span>返回訂單列表</span></button></div>
 </div>
 </section>
 
@@ -17526,7 +17552,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const statusKey=String(order?.status||'').trim().toLowerCase();
     const completed=['completed','done'].includes(statusKey);
     const rated=window.UBeeCustomerRatingLockV1?.has?.(order)===true;
-    const ratingValue=Math.max(0,Math.min(5,Number(order?.riderRating||order?.riderRatingValue||0)));
+    const ratingValue=Math.max(0,Math.min(5,Number(order?.riderRating||order?.riderRatingValue||0)||0));
     const riderName=String(order?.riderName||'這位小U').trim()||'這位小U';
 
     const ratingHtml=completed&&orderId
@@ -17540,7 +17566,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
               </div>
               ${rated?'<span class="ubee-rider-rating-done">已評價</span>':''}
             </div>
-            ${rated?`<div class="ubee-rider-rating-stars-display">${'★'.repeat(Math.round(ratingValue))}${'☆'.repeat(5-Math.round(ratingValue))}</div>`:`<button class="ubee-rider-rating-open" type="button" data-detail-rate-order="${escapeHtml(orderId)}" data-detail-rate-rider="${escapeHtml(riderName)}">給小U評價</button>`}
+            ${rated?`<div class="ubee-rider-rating-stars-display">${ratingValue>0?'★'.repeat(Math.round(ratingValue))+'☆'.repeat(5-Math.round(ratingValue)):'已送出評價'}</div>`:`<div class="ubee-native-action-group"><button class="ubee-native-action-row" type="button" data-detail-rate-order="${escapeHtml(orderId)}" data-detail-rate-rider="${escapeHtml(riderName)}">${customerNativeActionIcon('rating')}<span>評價本次服務 <small>選填</small></span></button></div>`}
           </div>
         </section>`
       : '';
@@ -17548,16 +17574,15 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const cancellationPaymentHtml=renderPostPickupCancellationPaymentHtmlV1(order);
     const cancelHtml=canCancel
       ? `<button
-            class="ubee-customer-cancel-primary"
+            class="ubee-native-action-row is-danger"
             type="button"
             data-detail-cancel-order="${escapeHtml(orderId)}"
           >
-            <span>取消訂單</span>
-            <small>${statusKey==='picked_up'?'已完成取件，須支付取消費並協調物品交接':'確認金額後取消'}</small>
+            ${customerNativeActionIcon('cancel')}<span>取消訂單<small>${statusKey==='picked_up'?'已完成取件，須支付取消費並協調物品交接':'確認金額後取消'}</small></span>
           </button>`
       : '';
 
-    const assistance=`<section class="ubee-native-detail-group"><div class="ubee-native-detail-group-title">任務協助</div><div class="ubee-native-detail-list ubee-order-assist-card"><p class="ubee-order-assist-copy">${order.postPickupCancellationRequested===true?'取消申請仍須依平台核對及交接流程處理。':'如對任務內容、執行進度或費用有疑問，請聯絡官方客服。'}</p><div class="ubee-order-assist-id">訂單編號：${escapeHtml(orderId||'尚無紀錄')}</div><button type="button" class="flow-secondary" data-ubee-support data-ubee-line-support>聯絡官方客服</button>${cancelHtml}${completed?'<button type="button" class="flow-secondary" data-return-home-from-completion>返回首頁</button>':''}</div></section>`;
+    const assistance=`<section class="ubee-native-detail-group"><div class="ubee-native-detail-group-title">任務協助</div><div class="ubee-native-detail-list ubee-order-assist-card"><p class="ubee-order-assist-copy">${order.postPickupCancellationRequested===true?'取消申請仍須依平台核對及交接流程處理。':'如對任務內容、執行進度或費用有疑問，請聯絡官方客服。'}</p><div class="ubee-order-assist-id">訂單編號：${escapeHtml(orderId||'尚無紀錄')}</div><div class="ubee-native-action-group"><button type="button" class="ubee-native-action-row" data-ubee-support data-ubee-line-support>${customerNativeActionIcon('help')}<span>聯絡官方客服</span></button>${cancelHtml}${completed?`<button type="button" class="ubee-native-action-row" data-return-home-from-completion>${customerNativeActionIcon('home')}<span>返回首頁</span></button>`:''}</div></div></section>`;
     target.innerHTML=ratingHtml+cancellationPaymentHtml+assistance;
     updatePostPickupCancellationCountdownV1();
   }
@@ -18609,6 +18634,15 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const locationAt = Number(order?.riderLocationUpdatedAtMs || summaryRider.locationHealth?.updatedAtMs || 0);
     const stackQueued = String(order?.stackRole || '').toUpperCase() === 'QUEUED' || order?.stackWaitingAhead === true;
     byId('ubeeCustomerRiderName').textContent = name;
+    const status=statusOf(order);
+    const etaLine=byId('ubeeCustomerRiderEta');
+    const terminal=TERMINAL.has(status);
+    etaLine.hidden=terminal;
+    if(terminal){
+      byId('ubeeCustomerRiderMeta').textContent=['completed','done'].includes(status)?'本次任務已完成':'本次任務已結束';
+      etaLine.textContent='';
+      return;
+    }
     const queuedEtaMinutes = Math.max(
       0,
       Number(order?.stackQueuedEtaMinutes || order?.stackEstimatedWaitMinutes || 0)
@@ -19421,8 +19455,9 @@ html,body{
 #flowPageNotifications .ubee-notify-status{color:#895125;font-size:13px;line-height:1.6;margin:8px 0;overflow-wrap:anywhere;}
 #flowPageNotifications .ubee-notify-status:empty,#flowPageNotifications .ubee-notify-hint:empty{display:none;}
 #flowPageNotifications .ubee-notify-hint{text-align:center;color:#73777c;font-size:12px;line-height:1.6;}
-#flowPageNotifications .ubee-notify-more,#flowPageNotifications .ubee-notify-order{width:100%;min-height:46px;margin-top:14px;padding:10px;border:1px solid #e4e5e7;border-radius:12px;background:#fff;color:#111;font-size:15px!important;font-weight:800;}
-#flowPageNotifications .ubee-notify-order{background:#ffcf00;border:0;}
+#flowPageNotifications .ubee-notify-more{width:100%;min-height:46px;margin-top:14px;padding:10px;border:1px solid #e4e5e7;border-radius:12px;background:#fff;color:#111;font-size:15px!important;font-weight:800;}
+#productionOrderFlow .ubee-notify-order-group{border:0;background:transparent}
+#productionOrderFlow .ubee-notify-order-group:has(>button:not([hidden])){margin-top:14px;border:1px solid var(--flow-line);background:#fff}
 #flowPageNotifications #ubeeNotificationDetailContent h2{font-size:22px;line-height:1.4;margin:14px 0 8px;overflow-wrap:anywhere;}
 #flowPageNotifications .ubee-notify-full{white-space:pre-wrap;overflow-wrap:anywhere;color:#333;font-size:16px;line-height:1.8;margin:20px 0;}
 #flowPageNotifications button:focus-visible{outline:2px solid #a27b00;outline-offset:2px;}
@@ -21082,7 +21117,7 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
       <footer class="ubee-rider-rating-screen-footer">
         <div class="ubee-rider-rating-screen-footer-inner">
           <button class="ubee-rider-rating-submit" id="ubeeRiderRatingSubmitV1" type="button" disabled>送出評價</button>
-          <button class="btn btn-secondary" id="ubeeRiderRatingLaterV1" type="button">稍後評價</button><div class="ubee-rider-rating-footer-tip">也可以從任務紀錄再次評價</div>
+          <button class="ubee-rider-rating-later" id="ubeeRiderRatingLaterV1" type="button">稍後評價</button><div class="ubee-rider-rating-footer-tip">也可以從任務紀錄再次評價</div>
         </div>
       </footer>
 
@@ -21208,7 +21243,7 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
   }
   function finishSuccess(){
     state.submitting=false;state.success=true;ensureScreen().classList.add('is-success');sync();
-    const btn=document.getElementById('iubeeCompletionRateAction');if(btn?.dataset.orderId===state.orderId)btn.remove();
+    const btn=document.getElementById('iubeeCompletionRateAction');if(btn?.dataset.orderId===state.orderId){btn.hidden=true;btn.onclick=null;}
     setTimeout(()=>{if(state.success)releaseGate();},720);
   }
 
@@ -21291,14 +21326,21 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
   }
 
   function renderActive(order){
-    const host=document.getElementById('step5LiveStatusPanel');if(!host)return;
-    let btn=document.getElementById('iubeeCompletionRateAction');
+    const group=document.getElementById('iubeeCompletionActions');
+    const record=document.getElementById('iubeeCompletionRecordAction');
+    const rate=document.getElementById('iubeeCompletionRateAction');
+    if(!group||!record||!rate)return;
     const data=order||{},id=normalizeOrderId(data.id||data.orderId);
-    let record=document.getElementById('iubeeCompletionRecordAction');
-    if(id&&['completed','done'].includes(String(data.status||'').toLowerCase())){if(!record){record=document.createElement('button');record.id='iubeeCompletionRecordAction';record.className='btn btn-secondary';record.type='button';record.textContent='查看任務結案紀錄';host.appendChild(record);}record.onclick=()=>window.UBeeOpenCompletedTaskRecord?.(data);}else record?.remove();
-    if(!id||!['completed','done'].includes(String(data.status||'').toLowerCase())||window.UBeeCustomerRatingLockV1?.has?.(data)||window.UBeeCustomerRatingLockV1?.has?.(id)){btn?.remove();return;}
-    if(!btn){btn=document.createElement('button');btn.id='iubeeCompletionRateAction';btn.className='btn btn-secondary';btn.type='button';btn.style.marginTop='12px';btn.textContent='評價本次服務（選填）';host.appendChild(btn);}
-    btn.dataset.orderId=id;btn.onclick=()=>open(id,String(data.riderName||data.rider?.name||'這位小U'));
+    const completed=Boolean(id)&&getCustomerCanonicalStatus(data,'')==='completed';
+    group.hidden=!completed;
+    record.onclick=null;rate.onclick=null;rate.hidden=true;delete rate.dataset.orderId;
+    if(!completed)return;
+    const recordData={...data,id,status:'completed'};
+    record.onclick=()=>window.UBeeOpenCompletedTaskRecord?.(recordData);
+    const rated=window.UBeeCustomerRatingLockV1?.has?.(data)||window.UBeeCustomerRatingLockV1?.has?.(id);
+    if(rated)return;
+    rate.hidden=false;rate.dataset.orderId=id;
+    rate.onclick=()=>open(id,String(data.riderName||data.rider?.name||'這位小U'));
   }
 
   document.addEventListener('DOMContentLoaded',()=>{
