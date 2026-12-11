@@ -1,3 +1,4 @@
+// iUBee Driver V6.0.0 RC7 — Production Reliability & Data Integrity (TEST CANDIDATE; rider read-side changes only; integrated staging required).
 // UBee Driver V5.25.0 RC4 — Document-Only Verification & Supplement Hotfix (TEST CANDIDATE)
 // iUBee Customer V1.8.0 RC4 — Production Reliability & Lifecycle Integrity (TEST CANDIDATE)
 // Integrated Operations Reliability RC1 (TEST CANDIDATE); do not deploy before integrated validation.
@@ -14246,8 +14247,82 @@ app.get('/api/rider/current-order', riderAuthMiddleware, async (req, res) => {
 
 // 3. 騎士今日 / 累積統計：手機登入正式版
 // 支援 phone / riderId，並保留 lineUserId 舊版相容
+// RC7 read-only order queries. Do not change settlement formulas or write paths.
+function rc7OrderBelongs(order, identity, allowLegacy=false) {
+  const docId=String(order.riderDocId || '').trim();
+  if (docId && identity.riderDocId) return docId===identity.riderDocId;
+  if (isOrderBelongsToRider(order, identity)) return true;
+  return allowLegacy && !!identity.lineUserId && [order.riderId,order.driverId].some(v=>String(v||'').trim()===identity.lineUserId);
+}
+function rc7OrderQueryPairs(identity) {
+  const pairs=buildGrowthRiderQueryPairs(identity);
+  for(const [field,value] of [['driverPhone',identity.phone],['lineUserId',identity.lineUserId]]) {
+    if(value && !pairs.some(([f,v])=>f===field&&v===value)) pairs.push([field,value]);
+  }
+  return pairs;
+}
+async function rc7ReadOrderSnapshot(identity,{finance=false}={}) {
+  // Finance retains the original normalized-phone ownership contract, including legacy
+  // formatted phone values that cannot be covered by an exact-match index. Until those
+  // fields are audited/migrated, read a paginated collection snapshot, not a truncated 1500-row scan.
+  const queries=finance?[db.collection('orders')]:rc7OrderQueryPairs(identity).map(([f,v])=>db.collection('orders').where(f,'==',v));
+  if(!queries.length) throw new Error('Missing rider identity for order query');
+  const deadline=Date.now()+10000;
+  return db.runTransaction(async tx=>{
+    const map=new Map();
+    for(const base of queries){
+      let cursor=null;
+      while(true){
+        if(Date.now()>deadline) throw new Error('Order snapshot deadline exceeded; no partial result');
+        let q=base.orderBy(admin.firestore.FieldPath.documentId()).limit(500);
+        if(cursor) q=q.startAfter(cursor);
+        const snap=await tx.get(q);
+        if(Date.now()>deadline) throw new Error('Order snapshot deadline exceeded; no partial result');
+        for(const doc of snap.docs){
+          const order={...(doc.data()||{}),id:doc.id};
+          if(rc7OrderBelongs(order,identity,!finance)) map.set(doc.id,order);
+        }
+        if(snap.size<500) break;
+        cursor=snap.docs[snap.docs.length-1];
+        if(!cursor) throw new Error('Invalid order snapshot cursor');
+      }
+    }
+    return Array.from(map.values());
+  },{readOnly:true});
+}
+function rc7CompletedTime(order={}) {
+  // Preserve the old completion-history field priority, with explicit ms aliases before updated/created fallbacks.
+  for(const value of [order.completedAt,order.statusTimes?.completed,order.finishedAt,order.deliveredAt,order.completedAtMs,order.finishedAtMs,order.deliveredAtMs,order.updatedAt,order.createdAt]) {
+    const ms=growthTimeMs(value);
+    if(Number.isFinite(ms)&&ms>0) return typeof value==='number'&&ms<1e12?ms*1000:ms;
+  }
+  return 0;
+}
+function rc7IncomePage(orders,query={}) {
+  const limit=Math.min(50,Math.max(1,Math.floor(Number(query.limit)||20)));
+  const parseDay=(value)=>{
+    if(!value) return null;
+    const s=String(value);if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error('日期格式錯誤');
+    const t=Date.parse(s+'T00:00:00+08:00');if(!Number.isFinite(t)||new Date(t+28800000).toISOString().slice(0,10)!==s) throw new Error('日期格式錯誤');return t;
+  };
+  const from=parseDay(query.from),to=parseDay(query.to);
+  if(from!==null&&to!==null&&from>to) throw new Error('開始日期不得晚於結束日期');
+  let cursor=null;
+  if(query.cursor){
+    const raw=String(query.cursor);if(raw.length>1024)throw new Error('游標格式錯誤');
+    try{cursor=JSON.parse(Buffer.from(raw,'base64url').toString('utf8'));}catch(_){throw new Error('游標格式錯誤');}
+    if(!Array.isArray(cursor)||cursor.length!==2||!Number.isFinite(cursor[0])||typeof cursor[1]!=='string'||!cursor[1])throw new Error('游標格式錯誤');
+  }
+  const cmp=(a,b)=>a===b?0:a<b?-1:1;
+  const list=orders.filter(o=>{const t=Number(o.completedAt)||0;return (from===null||t>=from)&&(to===null||t<to+86400000);}).sort((a,b)=>Number(b.completedAt||0)-Number(a.completedAt||0)||cmp(String(a.id),String(b.id)));
+  const filtered=cursor?list.filter(o=>Number(o.completedAt||0)<cursor[0]||(Number(o.completedAt||0)===cursor[0]&&cmp(String(o.id),cursor[1])>0)):list;
+  const page=filtered.slice(0,limit),last=page[page.length-1];
+  return {orders:page,nextCursor:filtered.length>limit&&last?Buffer.from(JSON.stringify([Number(last.completedAt||0),String(last.id)])).toString('base64url'):null,totalCount:list.length};
+}
+
 app.get('/api/rider/summary', riderAuthMiddleware, async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store, private');
     const {
       lineUserId,
       phone,
@@ -14257,11 +14332,7 @@ app.get('/api/rider/summary', riderAuthMiddleware, async (req, res) => {
     // ==============================
     // 1. 驗證騎士身分
     // ==============================
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await getRiderV4ApiContext(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -14272,15 +14343,12 @@ app.get('/api/rider/summary', riderAuthMiddleware, async (req, res) => {
 
     const riderDoc = riderResult.riderDoc;
     const rider = riderResult.rider || {};
+    if(req.riderAuth?.riderDocId && riderDoc.id!==req.riderAuth.riderDocId)return res.status(403).json({success:false,message:'騎士身分不符'});
 
     const identity = buildRiderApiIdentity(
       riderDoc,
       rider,
-      {
-        lineUserId,
-        phone,
-        riderId,
-      }
+      req.riderAuth ? {} : {lineUserId,phone,riderId}
     );
 
     // ==============================
@@ -14356,214 +14424,9 @@ app.get('/api/rider/summary', riderAuthMiddleware, async (req, res) => {
     // 支援 Firestore Timestamp /
     // number / string
     // ==============================
-    function getOrderTimeMs(order) {
-      if (!order) return 0;
-
-      const timeCandidates = [
-        order.completedAt,
-
-        order.statusTimes &&
-        order.statusTimes.completed,
-
-        order.finishedAt,
-        order.deliveredAt,
-        order.updatedAt,
-        order.createdAt,
-      ];
-
-      for (const value of timeCandidates) {
-        if (!value) continue;
-
-        if (
-          typeof value.toDate === 'function'
-        ) {
-          return value.toDate().getTime();
-        }
-
-        if (
-          typeof value.seconds === 'number'
-        ) {
-          return value.seconds * 1000;
-        }
-
-        if (
-          typeof value._seconds === 'number'
-        ) {
-          return value._seconds * 1000;
-        }
-
-        if (typeof value === 'number') {
-          return value;
-        }
-
-        if (typeof value === 'string') {
-          const parsed =
-            new Date(value).getTime();
-
-          if (Number.isFinite(parsed)) {
-            return parsed;
-          }
-        }
-      }
-
-      return 0;
-    }
-
-    // ==============================
-    // 4. 整理查詢條件
-    //
-    // 不使用複合索引：
-    // 分別查 riderDocId / riderId /
-    // riderPhone / riderLineUserId
-    //
-    // 最後再去重複
-    // ==============================
-    const queryPairs = [];
-
-    function addQueryPair(field, value) {
-      const safeValue =
-        String(value || '').trim();
-
-      if (!safeValue) return;
-
-      const exists =
-        queryPairs.some(
-          ([oldField, oldValue]) =>
-            oldField === field &&
-            oldValue === safeValue
-        );
-
-      if (!exists) {
-        queryPairs.push([
-          field,
-          safeValue,
-        ]);
-      }
-    }
-
-    addQueryPair(
-      'riderDocId',
-      identity.riderDocId
-    );
-
-    addQueryPair(
-      'riderId',
-      identity.riderId
-    );
-
-    addQueryPair(
-      'riderPhone',
-      identity.phone
-    );
-
-    addQueryPair(
-      'riderLineUserId',
-      identity.lineUserId
-    );
-
-    // 舊版相容：
-    // 過去有些訂單可能把 LINE userId
-    // 寫在 riderId
-    if (identity.lineUserId) {
-      addQueryPair(
-        'riderId',
-        identity.lineUserId
-      );
-
-      addQueryPair(
-        'driverId',
-        identity.lineUserId
-      );
-    }
-
-    // driverId 舊欄位相容
-    if (identity.riderId) {
-      addQueryPair(
-        'driverId',
-        identity.riderId
-      );
-    }
-
-    // ==============================
-    // 5. 查詢所有屬於這名騎士的訂單
-    // ==============================
-    const riderOrderMap =
-      new Map();
-    const completedOrderMap =
-      new Map();
-
-    for (const [field, value] of queryPairs) {
-      try {
-        const snap = await db
-          .collection('orders')
-          .where(field, '==', value)
-          .limit(500)
-          .get();
-
-        snap.docs.forEach(doc => {
-          const order = {
-            id: doc.id,
-            ...doc.data(),
-          };
-
-          const status =
-            String(
-              order.status || ''
-            )
-              .trim()
-              .toLowerCase();
-
-          const isCompleted =
-            isGrowthValidCompletedOrder(order);
-
-          // 再次確認訂單真的屬於這名騎士
-          if (
-            !isOrderBelongsToRider(
-              order,
-              identity
-            )
-          ) {
-            // 舊版 riderId = LINE userId 相容
-            const oldOrderRiderId =
-              String(
-                order.riderId ||
-                order.driverId ||
-                ''
-              ).trim();
-
-            if (
-              !identity.lineUserId ||
-              oldOrderRiderId !==
-                identity.lineUserId
-            ) {
-              return;
-            }
-          }
-
-          riderOrderMap.set(doc.id, order);
-          if (isCompleted) {
-            completedOrderMap.set(doc.id, order);
-          }
-        });
-
-      } catch (queryErr) {
-        console.warn(
-          `⚠️ 騎士統計查詢失敗 field=${field}:`,
-          queryErr.message
-        );
-      }
-    }
-
-    const riderOrders =
-      Array.from(
-        riderOrderMap.values()
-      );
-
-    const completedOrders =
-      Array.from(
-        completedOrderMap.values()
-      );
-
+    const riderOrders=await rc7ReadOrderSnapshot(identity);
+    const completedOrders=riderOrders.filter(isGrowthValidCompletedOrder);
+    const dailyIncome=Array.from({length:7},(_,i)=>({startMs:weekStartMs+i*86400000,income:0,count:0}));
     // ==============================
     // 6. 統計初始化
     // ==============================
@@ -14744,7 +14607,7 @@ const riderIncome =
       // 完成時間
       // ------------------------------
       const completedAtMs =
-        getOrderTimeMs(order);
+        rc7CompletedTime(order);
 
       if (!completedAtMs) {
         return;
@@ -14767,6 +14630,8 @@ const riderIncome =
           tomorrowStartMs
       ) {
         weekIncome += riderIncome;
+        const day=dailyIncome[Math.floor((completedAtMs-weekStartMs)/86400000)];
+        day.income+=riderIncome;day.count++;
       }
 
       // 本月
@@ -14874,6 +14739,9 @@ const riderIncome =
         // 累積
         totalCompleted,
         totalIncome,
+        incomeCompleted:completedOrders.length,
+        incomeScope:"growth-valid-completed-v1",
+        dailyIncome,
 
         // 期間統計
         weekIncome,
@@ -17292,6 +17160,7 @@ app.post('/api/admin/merchant-receivables/settle-order', async (req, res) => {
 // 支援 phone / riderId，並保留 lineUserId 舊版相容
 app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store, private');
     const {
       lineUserId,
       phone,
@@ -17302,11 +17171,7 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
     // ==============================
     // 1. 驗證騎士身分
     // ==============================
-    const riderResult = await findApprovedRiderForApi({
-      lineUserId,
-      phone,
-      riderId,
-    });
+    const riderResult = await getRiderV4ApiContext(req);
 
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({
@@ -17317,263 +17182,24 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
 
     const riderDoc = riderResult.riderDoc;
     const rider = riderResult.rider || {};
+    if(req.riderAuth?.riderDocId && riderDoc.id!==req.riderAuth.riderDocId)return res.status(403).json({success:false,message:'騎士身分不符'});
 
     const identity = buildRiderApiIdentity(
       riderDoc,
       rider,
-      {
-        lineUserId,
-        phone,
-        riderId,
-      }
+      req.riderAuth ? {} : {lineUserId,phone,riderId}
     );
 
-    const safeLimit = Math.min(
-      Math.max(Number(limit || 20), 1),
-      50
-    );
-
-    // ==============================
-    // 2. 完成時間轉毫秒
-    // 支援 Firestore Timestamp /
-    // number / string
-    // ==============================
-    function getCompletedOrderTimeMs(order) {
-      if (!order) return 0;
-
-      const timeCandidates = [
-        order.completedAt,
-
-        order.statusTimes &&
-        order.statusTimes.completed,
-
-        order.finishedAt,
-        order.deliveredAt,
-        order.updatedAt,
-        order.createdAt,
-      ];
-
-      for (const value of timeCandidates) {
-        if (!value) continue;
-
-        if (
-          typeof value.toDate === 'function'
-        ) {
-          return value.toDate().getTime();
-        }
-
-        if (
-          typeof value.seconds === 'number'
-        ) {
-          return value.seconds * 1000;
-        }
-
-        if (
-          typeof value._seconds === 'number'
-        ) {
-          return value._seconds * 1000;
-        }
-
-        if (typeof value === 'number') {
-          // 保險相容秒數與毫秒數
-          return value < 1000000000000
-            ? value * 1000
-            : value;
-        }
-
-        if (typeof value === 'string') {
-          const parsed =
-            new Date(value).getTime();
-
-          if (Number.isFinite(parsed)) {
-            return parsed;
-          }
-        }
-      }
-
-      return 0;
-    }
-
-    // ==============================
-    // 3. 建立訂單查詢條件
-    //
-    // 不使用複合索引：
-    // 分別查詢，再自行去重複
-    // ==============================
-    const queryPairs = [];
-
-    function addQueryPair(field, value) {
-      const safeValue =
-        String(value || '').trim();
-
-      if (!safeValue) return;
-
-      const alreadyExists =
-        queryPairs.some(
-          ([oldField, oldValue]) =>
-            oldField === field &&
-            oldValue === safeValue
-        );
-
-      if (!alreadyExists) {
-        queryPairs.push([
-          field,
-          safeValue,
-        ]);
-      }
-    }
-
-    // 手機登入正式欄位
-    addQueryPair(
-      'riderDocId',
-      identity.riderDocId
-    );
-
-    addQueryPair(
-      'riderId',
-      identity.riderId
-    );
-
-    addQueryPair(
-      'riderPhone',
-      identity.phone
-    );
-
-    // 舊 LINE 身分欄位
-    addQueryPair(
-      'riderLineUserId',
-      identity.lineUserId
-    );
-
-    // ==============================
-    // 舊版資料相容
-    // 過去部分訂單可能把 LINE userId
-    // 存在 riderId 或 driverId
-    // ==============================
-    if (identity.lineUserId) {
-      addQueryPair(
-        'riderId',
-        identity.lineUserId
-      );
-
-      addQueryPair(
-        'driverId',
-        identity.lineUserId
-      );
-    }
-
-    if (identity.riderId) {
-      addQueryPair(
-        'driverId',
-        identity.riderId
-      );
-    }
-
-    // ==============================
-    // 4. 查詢所有屬於這名騎士的完成訂單
-    // ==============================
-    const completedOrderMap =
-      new Map();
-
-    // Completed History Performance HF1：維持全部舊身分欄位、每組 500 筆上限、
-    // 原本逐組處理順序與騎士歸屬驗證，不新增索引，也不更動財務計算。
-    // 只將 Firestore 讀取改為每批最多 3 組併行，減少序列網路等待。
-    const completedQueryBatchSize = 3;
-    for(let offset=0; offset<queryPairs.length; offset+=completedQueryBatchSize){
-      const batchPairs=queryPairs.slice(offset,offset+completedQueryBatchSize);
-      const batchSnapshots=await Promise.all(batchPairs.map(async ([field,value])=>{
-        try{
-          const snap=await db.collection('orders').where(field,'==',value).limit(500).get();
-          return snap;
-        }catch(queryErr){
-          console.warn(`⚠️ 完成訂單查詢失敗 field=${field}:`,queryErr.message);
-          return null;
-        }
-      }));
-      // 按原 queryPairs 順序合併結果；不同 alias 的相同訂單依 doc.id 去重。
-      for(const snap of batchSnapshots){
-        if(!snap)continue;
-        snap.docs.forEach(doc => {
-          const order = {
-            id: doc.id,
-            ...doc.data(),
-          };
-
-          const status =
-            String(order.status || '')
-              .trim()
-              .toLowerCase();
-
-          const isCompleted =
-            status === 'completed' ||
-            status === 'done';
-
-          if (!isCompleted) {
-            return;
-          }
-
-          // ==========================
-          // 正式身分確認
-          // ==========================
-          const directBelongs =
-            isOrderBelongsToRider(
-              order,
-              identity
-            );
-
-          // ==========================
-          // 舊版資料相容
-          // 某些舊訂單可能把 LINE userId
-          // 寫在 riderId / driverId
-          // ==========================
-          const oldOrderRiderId =
-            String(
-              order.riderId || ''
-            ).trim();
-
-          const oldOrderDriverId =
-            String(
-              order.driverId || ''
-            ).trim();
-
-          const legacyBelongs =
-            !!identity.lineUserId &&
-            (
-              oldOrderRiderId ===
-                identity.lineUserId ||
-
-              oldOrderDriverId ===
-                identity.lineUserId
-            );
-
-          if (
-            !directBelongs &&
-            !legacyBelongs
-          ) {
-            return;
-          }
-
-          // 同一張訂單只保留一次
-          completedOrderMap.set(
-            doc.id,
-            order
-          );
-        });
-      }
-    }
-
-    const completedOrders =
-      Array.from(
-        completedOrderMap.values()
-      );
-
+    const incomeScope=req.query?.scope==='income';
+    const allOrders=await rc7ReadOrderSnapshot(identity);
+    const completedOrders=allOrders.filter(order=>incomeScope?isGrowthValidCompletedOrder(order):['completed','done'].includes(String(order.status||'').trim().toLowerCase()));
     // ==============================
     // 5. 整理完成訂單資料
     // ==============================
     const resultOrders = completedOrders
       .map(order => {
         const completedAtMs =
-          getCompletedOrderTimeMs(order);
+          rc7CompletedTime(order);
 
         // ----------------------------
         // 付款方式
@@ -17984,28 +17610,10 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
         };
       })
 
-      .sort(
-        (a, b) =>
-          Number(
-            b.completedAt || 0
-          ) -
-          Number(
-            a.completedAt || 0
-          )
-      )
-
-      .slice(
-        0,
-        safeLimit
-      );
-
-    // ==============================
-    // 6. 回傳完成訂單
-    // ==============================
-    return res.json({
-      success: true,
-      orders: resultOrders,
-    });
+      ;
+    let page;
+    try{page=rc7IncomePage(resultOrders,req.query||{});}catch(error){return res.status(400).json({success:false,message:error.message});}
+    return res.json({success:true,...page,scope:incomeScope?'income':'history',paginationVersion:1});
 
   } catch (err) {
     console.error(
@@ -18029,21 +17637,23 @@ app.get('/api/rider/completed-orders', riderAuthMiddleware, async (req, res) => 
 // ============================================================
 app.get('/api/rider/completed-orders/:orderId', riderAuthMiddleware, async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store, private');
     const safeOrderId = String(req.params?.orderId || '').trim().toUpperCase();
     if (!safeOrderId) {
       return res.status(400).json({ success:false, message:'缺少訂單編號' });
     }
 
     const { lineUserId, phone, riderId } = req.query || {};
-    const riderResult = await findApprovedRiderForApi({ lineUserId, phone, riderId });
+    const riderResult = await getRiderV4ApiContext(req);
     if (!riderResult.ok) {
       return res.status(riderResult.statusCode).json({ success:false, message:riderResult.message });
     }
 
+    if(req.riderAuth?.riderDocId && riderResult.riderDoc.id!==req.riderAuth.riderDocId)return res.status(403).json({success:false,message:'騎士身分不符'});
     const identity = buildRiderApiIdentity(
       riderResult.riderDoc,
       riderResult.rider || {},
-      { lineUserId, phone, riderId }
+      req.riderAuth ? {} : { lineUserId, phone, riderId }
     );
 
     let orderDoc = await db.collection('orders').doc(safeOrderId).get();
@@ -18061,11 +17671,7 @@ app.get('/api/rider/completed-orders/:orderId', riderAuthMiddleware, async (req,
       return res.status(409).json({ success:false, message:'此任務尚未完成' });
     }
 
-    const directBelongs = isOrderBelongsToRider(order, identity);
-    const legacyBelongs = !!identity.lineUserId && [order.riderId, order.driverId]
-      .map(value => String(value || '').trim())
-      .includes(identity.lineUserId);
-    if (!directBelongs && !legacyBelongs) {
+    if (!rc7OrderBelongs(order,identity,true)) {
       return res.status(403).json({ success:false, message:'你沒有權限查看這筆任務' });
     }
 
@@ -26365,10 +25971,12 @@ function isRiderV4FinanceJkoSettled(order = {}) {
 
 app.get('/api/rider/v4/finance', riderAuthMiddleware, async (req, res) => {
   try {
+    res.setHeader('Cache-Control','no-store, private');
     const ctx = await getRiderV4ApiContext(req);
     if (!ctx.ok) return res.status(ctx.statusCode || 403).json({ success:false, message:ctx.message });
-    const identity = buildRiderApiIdentity(ctx.riderDoc, ctx.rider, req.query || {});
-    const snap = await db.collection('orders').limit(1500).get();
+    if(req.riderAuth?.riderDocId && ctx.riderDoc.id!==req.riderAuth.riderDocId)return res.status(403).json({success:false,message:'騎士身分不符'});
+    const identity = buildRiderApiIdentity(ctx.riderDoc, ctx.rider, req.riderAuth ? {} : (req.query || {}));
+    const orders = await rc7ReadOrderSnapshot(identity,{finance:true});
     let cashDueToPlatform = 0;
     let jkoPendingPayout = 0;
     let settledCash = 0;
@@ -26376,9 +25984,7 @@ app.get('/api/rider/v4/finance', riderAuthMiddleware, async (req, res) => {
     const cashOrders = [];
     const jkoOrders = [];
 
-    snap.forEach(doc => {
-      const order = { id:doc.id, ...doc.data() };
-      if (!isOrderBelongsToRider(order, identity)) return;
+    orders.forEach(order => {
       const status = String(order.status || '').toLowerCase();
       if (!['completed','done'].includes(status)) return;
 
@@ -26389,8 +25995,8 @@ app.get('/api/rider/v4/finance', riderAuthMiddleware, async (req, res) => {
         } else if (amounts.cashDueToPlatform > 0) {
           cashDueToPlatform += amounts.cashDueToPlatform;
           cashOrders.push({
-            id:doc.id,
-            orderNo:order.orderNo || doc.id,
+            id:order.id,
+            orderNo:order.orderNo || order.id,
             amount:amounts.cashDueToPlatform,
             completedAt:order.completedAt || order.updatedAt || null,
           });
@@ -26404,8 +26010,8 @@ app.get('/api/rider/v4/finance', riderAuthMiddleware, async (req, res) => {
         } else if (amounts.payoutTotal > 0) {
           jkoPendingPayout += amounts.payoutTotal;
           jkoOrders.push({
-            id:doc.id,
-            orderNo:order.orderNo || doc.id,
+            id:order.id,
+            orderNo:order.orderNo || order.id,
             amount:amounts.payoutTotal,
             completedAt:order.completedAt || order.updatedAt || null,
           });
@@ -26422,6 +26028,9 @@ app.get('/api/rider/v4/finance', riderAuthMiddleware, async (req, res) => {
         settledCash:Math.round(settledCash),
         settledJko:Math.round(settledJko),
       },
+      queryComplete:true,
+      cashOrderCount:cashOrders.length,
+      jkoOrderCount:jkoOrders.length,
       cashOrders:cashOrders.slice(0,100),
       jkoOrders:jkoOrders.slice(0,100),
     });
