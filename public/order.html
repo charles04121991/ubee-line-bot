@@ -6,7 +6,7 @@
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <!-- iUBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261221-customer-v1-8-0-rc4-hf2-scheme3-rc2-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261221-customer-v1-8-0-rc4-hf2-scheme3-rc1-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png?v=20261209-iubee-brand-v4" rel="icon" sizes="512x512" type="image/png"/>
@@ -17,7 +17,7 @@
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="light only" name="color-scheme"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>iUBee 跑腿｜V1.8.0 RC4-HF2 — Pricing Plan 3 RC2 (TEST)</title>
+<title>iUBee 跑腿｜V1.8.0 RC4-HF2 — Pricing Plan 3 RC1 (TEST)</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -6656,7 +6656,7 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('iUBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261221-customer-v1-8-0-rc4-hf2-scheme3-rc2-test';
+const UBEE_CUSTOMER_RELEASE='20261221-customer-v1-8-0-rc4-hf2-scheme3-rc1-test';
 const UBEE_CUSTOMER_UI_RELEASE='20261211-customer-v1-8-0-rc4-hf2-native-task-actions';
 function customerOptionalStorageGet(key){try{return localStorage.getItem(key);}catch(_){return null;}}
 function customerOptionalStorageSet(key,value){try{localStorage.setItem(key,value);return true;}catch(_){return false;}}
@@ -10521,7 +10521,8 @@ function getPayload(){
     upstairsFee:calculateUpstairsFee(upstairsOption),
 
     fareMode:String(
-      lastQuoteData?.fareMode || ''
+      lastQuoteData?.fareMode ||
+      'route_tiered_profit_v4'
     ),
 
     pricingPolicy:String(lastQuoteData?.pricingPolicy||''),
@@ -10653,26 +10654,16 @@ function renderSummary(){
 
 }
 
-function requirePlan3Quote(data) {
-  const validMoney=value=>Number.isSafeInteger(value)&&value>=0;
-  if(data?.pricingPolicy!=='scheme3_actual_v1'||data.scheme3TimeState!=='estimated'||
-     !validMoney(data.serviceSubtotal)||!validMoney(data.advancePayment)||!validMoney(data.customerPayableTotal)||
-     data.serviceSubtotal+data.advancePayment!==data.customerPayableTotal||
-     !Array.isArray(data.quoteBreakdown)||data.quoteBreakdown.length===0||
-     !data.quoteBreakdown.every(row=>typeof row?.label==='string'&&row.label.trim()&&validMoney(row.value))||
-     data.quoteBreakdown.reduce((sum,row)=>sum+row.value,0)!==data.serviceSubtotal||
-     typeof data.quoteId!=='string'||!data.quoteId.trim()||
-     !Number.isFinite(data.expiresAtMs)||data.expiresAtMs<=Date.now()){
-    throw new Error('正式費率或估價資料尚未同步，請重新估價或重新開啟最新版。');
-  }
-  return data;
-}
-
 async function renderEstimate(options={}){
   const box = qs('priceBox');
   if(!box) return null;
 
   const requestId = ++quoteRequestSequence;
+
+  const money = value => {
+    const num = Number(value);
+    return Number.isFinite(num) && num >= 0 ? Math.round(num) : 0;
+  };
 
   box.classList.remove('hidden');
 
@@ -10687,6 +10678,8 @@ async function renderEstimate(options={}){
   `;
 
   const upstairsOption = getUpstairsOption();
+  const upstairsFee = calculateUpstairsFee(upstairsOption);
+  const upstairsLabel = getUpstairsLabel(upstairsOption);
   const advancePayment = getAdvancePaymentAmount();
 
   if(upstairsOption === 'heavy'){
@@ -10790,6 +10783,8 @@ async function renderEstimate(options={}){
     params.set('queueMinutes', String(queueMinutes));
     params.set('taskMinutes', String(taskMinutes));
     params.set('upstairsOption', upstairsOption);
+    // 僅保留舊後端相容欄位；正式費用由後端依 upstairsOption 決定。
+    params.set('upstairsFee', String(upstairsFee));
     params.set('itemSize', getItemSizeOption());
     params.set('advancePayment', String(advancePayment));
     const quoteTiming = getOrderTimingPayload();
@@ -10828,7 +10823,6 @@ async function renderEstimate(options={}){
     if(!res.ok || data.success === false){
       throw new Error(data.error || data.message || '估價失敗');
     }
-    requirePlan3Quote(data);
     if(options.checkout===true&&data.checkoutContract!=='customer-checkout-rc4')throw new Error('伺服器送單契約尚未更新，為避免金額或訂單錯誤，本次未送出。');
 
     const distanceKm = parseDistanceKmFromQuote(data);
@@ -10854,9 +10848,61 @@ async function renderEstimate(options={}){
           )
         );
 
-    // Only the server's authoritative estimate amounts and reconciled breakdown.
-    const serverAdvancePayment = data.advancePayment;
-    const payableTotal = data.customerPayableTotal;
+    const deliveryFee = money(resolvedServiceMode==='drive' ? data.driveBaseFare : data.deliveryFee);
+    const serviceFee = resolvedServiceMode==='drive' ? 0 : money(data.serviceFee);
+    const driveNightFee = resolvedServiceMode==='drive' ? money(data.nightFee) : 0;
+    const speedFee = money(data.speedFee);
+    const finalUpstairsFee = money(data.upstairsFee ?? upstairsFee);
+    const waitingFee = money(data.waitingFee);
+    const queueTimeFee = money(data.queueTimeFee);
+    const longTaskExtraFee = money(data.longTaskExtraFee);
+    const taskHandlingFee = money(data.taskHandlingFee);
+    const multiStopFee = money(data.multiStopFee ?? data.extraStopFee);
+    const quotedTaskMinutes = Math.max(0, Math.round(Number(data.taskMinutes ?? taskMinutes)));
+    const itemSizeFee = money(data.itemSizeFee);
+    const itemSizeLabel = String(
+      data.itemSizeLabel ||
+      getItemSizeMeta(data.itemSize || getItemSizeOption()).label
+    ).trim();
+    const weatherFee = money(data.weatherFee);
+    const weatherLabel = String(
+      data.weatherLabel ||
+      '天候保障費'
+    ).trim();
+    const dynamicPricingFee = money(data.dynamicPricingFee || data.dynamicFee);
+    const dynamicPricingComponents = Array.isArray(data.dynamicPricingComponents)
+      ? data.dynamicPricingComponents
+      : (Array.isArray(data.dynamicPricing?.components) ? data.dynamicPricing.components : []);
+
+    const serviceSubtotal = money(
+      data.serviceSubtotal ??
+      data.serviceTotal ??
+      (
+        deliveryFee +
+        waitingFee +
+        serviceFee +
+        speedFee +
+        finalUpstairsFee +
+        itemSizeFee +
+        weatherFee +
+        dynamicPricingFee +
+        multiStopFee
+      )
+    );
+
+    const serverAdvancePayment = money(
+      data.advancePayment ?? advancePayment
+    );
+
+    const payableTotal = money(
+      data.customerPayableTotal ??
+      data.payableTotal ??
+      data.total ??
+      (
+        serviceSubtotal +
+        serverAdvancePayment
+      )
+    );
 
     lastQuoteData = data;
     lastEstimatedTotal = payableTotal;
@@ -10873,7 +10919,122 @@ async function renderEstimate(options={}){
    建立客戶端費用明細
    ============================== */
 
-const detailRows = data.quoteBreakdown;
+const detailRows = [];
+
+
+if(isQueueTask){
+
+  detailRows.push({
+    label:'排隊基本費',
+    value:deliveryFee
+  });
+
+  if(queueTimeFee > 0){
+    detailRows.push({
+      label:'排隊時間費',
+      value:queueTimeFee
+    });
+  }
+
+  if(longTaskExtraFee > 0){
+    detailRows.push({
+      label:'長時間任務費',
+      value:longTaskExtraFee
+    });
+  }
+
+
+}else{
+
+  const quoteFareMode = String(data.fareMode || '').trim();
+
+  if(deliveryFee > 0){
+    detailRows.push({
+      label:resolvedServiceMode==='drive' ? '代駕全程基本費' : isCustomTask
+        ? '任務基本費'
+        : quoteFareMode.startsWith('quick_')
+          ? '跑腿配送費'
+          : '路線配送費',
+      value:deliveryFee
+    });
+  }
+
+  if(data.pricingPolicy==='scheme3_actual_v1'){
+    detailRows.push({label:`預估執行時間費（${Number(data.scheme3EstimatedMinutes||0)} 分鐘）`,value:money(data.scheme3TimeFee)});
+  }else if(isCustomTask && taskHandlingFee > 0){
+    detailRows.push({
+      label:`任務處理時間費（${quotedTaskMinutes} 分鐘）`,
+      value:taskHandlingFee
+    });
+  }
+
+}
+
+
+if(driveNightFee > 0){detailRows.push({label:'代駕夜間費',value:driveNightFee});}
+if(multiStopFee > 0){
+  detailRows.push({
+    label:data.serviceMode==='drive'?'代駕第二停靠點（固定）':`第二站階梯費（${Number(data.secondStopDistanceKm || 0).toFixed(2)} 公里）`,
+    value:multiStopFee
+  });
+}
+
+if(speedFee > 0){
+  detailRows.push({
+    label:'速度處理費',
+    value:speedFee
+  });
+}
+
+
+if(finalUpstairsFee > 0){
+  detailRows.push({
+    label:'上樓費',
+    value:finalUpstairsFee
+  });
+}
+
+
+if(itemSizeFee > 0){
+  detailRows.push({
+    label:itemSizeLabel || '商品體積費',
+    value:itemSizeFee
+  });
+}
+
+if(weatherFee > 0){
+  detailRows.push({
+    label:weatherLabel || '天候保障費',
+    value:weatherFee
+  });
+}
+
+if(serviceFee > 0){
+  detailRows.push({
+    label:'平台服務費',
+    value:serviceFee
+  });
+}
+
+if(dynamicPricingFee > 0){
+  if(dynamicPricingComponents.length){
+    dynamicPricingComponents.forEach(item => {
+      const fee = money(item?.fee);
+      if(fee > 0){
+        detailRows.push({
+          label:String(item?.label || '動態調度費'),
+          value:fee
+        });
+      }
+    });
+  }else{
+    detailRows.push({
+      label:'區域動態調度費',
+      value:dynamicPricingFee
+    });
+  }
+}
+
 
 /* ==============================
    詳細費用列
@@ -10914,7 +11075,7 @@ const routeSummaryText =
   isQueueTask
     ? `預估排隊 ${queueMinutes} 分鐘`
     : isCustomTask
-      ? [distanceText, `預估處理 ${data.taskMinutes} 分鐘`]
+      ? [distanceText, `預估處理 ${quotedTaskMinutes} 分鐘`]
           .filter(Boolean)
           .join('・')
       : [distanceText, durationText]
@@ -10956,7 +11117,7 @@ box.innerHTML = `
       ${escapeHtml(routeSummaryText || '系統路線估價')}
     </div>
     <div class="price-note">
-      此金額為預估及本次同意的應付上限；依實際執行時間結算，另收等候費的時間不重複計費。超出已同意金額須由你再次確認。
+      ${data.pricingPolicy==='scheme3_actual_v1'?'此金額為預估及本次同意的應付上限；依實際執行時間結算，另收等候費的時間不重複計費。超出已同意金額須由你再次確認。':'報價已由 iUBee 後端鎖定 10 分鐘；商品體積費、天候保障費與動態調度費都會在送單前清楚顯示。現場等候前 10 分鐘免費，超過後依規則計費。'}
     </div>
 
     <details class="review-price-details-toggle">
@@ -16973,7 +17134,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const distance=String(quote.distanceText||'').trim();
       const duration=String(quote.durationText||'').trim();
       $('flowRouteMeta').textContent=[distance,duration].filter(Boolean).join('・')||'已取得正式估價';
-      $('scheme3ConsentCopy').textContent='同意以現金付款；此為預估及本次同意的應付上限，依實際執行時間結算，超出上限需再次確認。已另收等候費之時間不重複計費。並接受 iUBee 服務條款與隱私權政策。';
+      $('scheme3ConsentCopy').textContent=quote.pricingPolicy==='scheme3_actual_v1'?'同意以現金付款；此為預估及本次同意的應付上限，依實際執行時間結算，超出上限需再次確認。已另收等候費之時間不重複計費。並接受 iUBee 服務條款與隱私權政策。':'同意以現金付款，並接受 iUBee 服務條款與隱私權政策。';
 
       // 原有 U幣機制照舊。U幣刷新失敗不得誤報正式金額計算失敗；
       // 送單時既有的 U幣／報價重新驗證不作任何放寬。
