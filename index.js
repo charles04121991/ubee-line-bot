@@ -28589,10 +28589,14 @@ app.post('/api/merchant/bind', async (req, res) => {
   }
 });
 
-// Third pricing plan candidate. Enable new customer quotes only after coordinated staging.
+// Pricing Plan 3 RC1-HF1: all NEW customer quotes use scheme3_actual_v1.
+// Existing orders retain their stored pricingPolicy and finance fields.
+// No environment switch or legacy fallback in the customer quote path.
 const SCHEME3_POLICY = 'scheme3_actual_v1';
-const SCHEME3_ENABLED = process.env.UBEE_PRICING_SCHEME3_ENABLED === '1';
 const isScheme3 = order => order?.pricingPolicy === SCHEME3_POLICY;
+function isScheme3NewCheckout(price,quote,requestedPolicy) {
+  return isScheme3(price) && quote?.checkoutContract === CUSTOMER_CHECKOUT_RC4_CONTRACT && requestedPolicy === SCHEME3_POLICY;
+}
 const scheme3Money = value => Math.max(0, Math.round(Number(value) || 0));
 function scheme3Mode(data) {
   const mode=resolveCustomerServiceMode(data);
@@ -33847,22 +33851,80 @@ function createWaitingFeeConfirmFlex(order) {
   ));
 }
 
+// Pricing Plan 3 finance notice: show stored fee components, never reprice a completed order.
+function buildScheme3FinanceFlexRows(order) {
+  const drive=order.scheme3Mode==='drive';
+  const queue=order.scheme3Mode==='queue';
+  const m=(...keys)=>getOrderMoneyValue(order,keys)??0;
+  const money=value=>`$${value}`;
+  const rows=[];
+  const row=(label,value)=>{
+    const entry=createInfoRow(label,value);
+    entry.layout='horizontal';
+    entry.contents[0].wrap=true;
+    entry.contents[0].flex=6;
+    entry.contents[1].flex=4;
+    entry.contents[1].align='end';
+    return entry;
+  };
+  const put=(label,value,always=false)=>{if(always||value!==0)rows.push(row(label,money(value)));};
+  if(drive){
+    // 代駕階梯費本身含平台分潤，不可再加一次平台服務費。
+    put('代駕里程階梯費（含平台分潤）',m('driveBaseFare','deliveryFee'),true);
+  }else{
+    put('起步費',m('baseFee'),true);
+    put('里程費',m('distanceFee'),true);
+    put('報價進位差額',m('quoteRoundingFee'));
+    put('低消補足',m('scheme3MinimumAdjustment'));
+    put('平台服務費（非平台總收入）',m('serviceFee','platformServiceFee'),true);
+  }
+  const actual=order.scheme3TimeState==='actual';
+  const estimated=order.scheme3TimeState==='estimated';
+  const prefix=actual?'實際':estimated?'預估':'已記錄';
+  const recordedMinutes=getOrderMoneyValue(order,['scheme3BilledMinutes']);
+  const rate=getOrderMoneyValue(order,['scheme3PerMinute']);
+  rows.push(row(prefix+'計費時間（不含重複等候）',
+    recordedMinutes===null?'未記錄':`${recordedMinutes} 分鐘`));
+  if(rate!==null)rows.push(row('每分鐘費率',`$${rate}/分鐘`));
+  const recordedTimeFee=getOrderMoneyValue(order,['scheme3TimeFee']);
+  rows.push(row(prefix+'時間費',recordedTimeFee===null?'未記錄':money(recordedTimeFee)));
+  put('第二送達點費',m('multiStopFee'));
+  put('急件費',m('speedFee'));
+  const queueLong=queue?m('longTaskExtraFee'):0;
+  put('長時間任務加價',queueLong);
+  // 排隊時間費與長任務費已內含於 waitingFee，展示時必須先扣除。
+  put('另收等候費',queue?Math.max(0,m('waitingFee')-m('scheme3TimeFee')-queueLong):m('waitingFee'));
+  for(const [label,keys] of [
+    ['跨區費',['crossZoneFee']],['回程費',['returnTripFee']],['特殊任務費',['specialTaskFee']],
+    ['樓層費',['upstairsFee']],['體積費',['itemSizeFee']],['超重費',['overweightFee']],
+    ['夜間費',['nightFee']],['天候費',['weatherFee']],['動態運力費',['dynamicPricingFee','dynamicFee']],
+    ['取消補償',['cancellationCompensation']]
+  ])put(label,m(...keys));
+  put('服務費合計',m('serviceSubtotal','serviceTotal'),true);
+  put('代墊款（非收入）',getOrderAdvancePaymentAmount(order));
+  put('U幣折抵',m('uCoinDiscountTwd')===0?0:-m('uCoinDiscountTwd'));
+  put('小U保底補貼（已含在騎士收入）',m('riderGuaranteeSubsidy'));
+  put('疊單補貼（已含在騎士收入）',m('stackTransferSubsidy'));
+  return rows;
+}
+
 function createFinanceFlex(order) {
-  const total = Math.round(Number(
+  const scheme3=isScheme3(order);
+  const total = scheme3 ? (getOrderMoneyValue(order,['customerPayableTotal','payableTotal','total'])??0) : Math.round(Number(
     order.customerPayableTotal ||
     order.payableTotal ||
     order.total ||
     0
   ));
 
-  const driver = Math.round(Number(
+  const driver = scheme3 ? (getOrderMoneyValue(order,['riderIncome','driverFee','riderFee','fee'])??0) : Math.round(Number(
     order.driverFee ||
     order.riderFee ||
     order.fee ||
     0
   ));
 
-  const platform = Math.round(Number(
+  const platform = scheme3 ? (getOrderMoneyValue(order,['platformFee','platformIncome'])??0) : Math.round(Number(
     order.platformFee ||
     order.platformIncome ||
     Math.max(0, Number(order.serviceSubtotal || order.serviceTotal || 0) - driver) ||
@@ -33913,12 +33975,22 @@ function createFinanceFlex(order) {
           createInfoRow('送達電話', order.dropoffPhone),
           createInfoRow('物品內容', order.item),
           createInfoRow('備註', order.note || '無'),
-          createInfoRow('距離', `${distanceKm} 公里`),
-          createInfoRow('時間', `${durationMin} 分鐘`),
+          ...(scheme3?[
+            createInfoRow('計價版本','第三方案'),
+            createInfoRow('導航距離（預估）',`${Math.max(0,Number(order.distanceMeters||0)/1000).toFixed(2)} 公里`),
+            createInfoRow('導航時間（預估）',`${durationMin} 分鐘`)
+          ]:[
+            createInfoRow('距離', `${distanceKm} 公里`),
+            createInfoRow('時間', `${durationMin} 分鐘`)
+          ]),
           { type: 'separator', margin: 'md' },
           createInfoRow('騎士收入', `$${driver}`),
           createInfoRow('平台收入', `$${platform}`),
           { type: 'separator', margin: 'md' },
+          ...(scheme3?[
+            { type: 'text', text: '費用與結算明細', weight: 'bold', margin: 'md' },
+            ...buildScheme3FinanceFlexRows(order)
+          ]:[
           { type: 'text', text: '附加費明細', weight: 'bold', margin: 'md' },
           createInfoRow('急件費', `$${urgentFee}`),
           createInfoRow('等候費', `$${waitingFee}`),
@@ -33927,6 +33999,7 @@ function createFinanceFlex(order) {
           { type: 'text', text: '收入拆解', weight: 'bold', margin: 'md' },
           createInfoRow('基礎收入', `$${baseIncome}`),
           createInfoRow('附加收入', `$${urgentFee + waitingFee}`)
+          ])
         ]
       }
     }
@@ -35707,6 +35780,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
   try {
     const strictCheckout = req.query.checkoutContract === CUSTOMER_CHECKOUT_RC4_CONTRACT;
     if (strictCheckout && !req.customerAuth?.customerId) return res.status(401).json({success:false,code:'CUSTOMER_AUTH_REQUIRED',error:'正式送單估價需要有效訪客憑證，請重新確認。'});
+    if (strictCheckout && req.query.pricingPolicy !== SCHEME3_POLICY) return res.status(409).json({success:false,code:'PRICING_CLIENT_UPDATE_REQUIRED',error:'費率已更新，請重新啟動最新版用戶端再下單。'});
     const serviceType = String(req.query.serviceType || '').trim();
     const rawServiceMode = String(req.query.serviceMode || '').trim().toLowerCase();
     const serviceKey = String(req.query.serviceKey || '').trim();
@@ -35824,90 +35898,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         });
       }
 
-      if(SCHEME3_ENABLED)price=scheme3QuoteSeed('queue',speedType,upstairsFee);
-      else {
-      const queueTimeFee = Math.max(
-        0,
-        queueMinutes * PRICING.queuePerMinute
-      );
-
-      const longTaskExtraFee =
-        queueMinutes > PRICING.queueLongTaskThresholdMinutes
-          ? PRICING.queueLongTaskExtraFee
-          : 0;
-
-      const waitingFee =
-        queueTimeFee +
-        longTaskExtraFee;
-
-      const basePlatformServiceFee = Math.max(
-        0,
-        Math.round(Number(PRICING.serviceFee || 0))
-      );
-
-      const speedPlatformFee =
-        getPlatformSpeedManagementFee(speedType);
-
-      const queuePlatformFee =
-        getQueuePlatformManagementFee(queueMinutes);
-
-      const serviceFee =
-        basePlatformServiceFee +
-        speedPlatformFee +
-        queuePlatformFee;
-
-      const deliveryFee = Math.max(
-        0,
-        Math.round(Number(PRICING.queueBaseFee || 0))
-      );
-
-      const speedFee = Math.max(
-        0,
-        Math.round(Number(speed.fee || 0))
-      );
-
-      const financials = calculateFinancialSplit({
-        deliveryFee,
-        serviceFee,
-        speedFee,
-        upstairsFee,
-        waitingFee,
-      });
-
-      price = {
-        fareMode: 'queue',
-        deliveryFee: financials.deliveryFee,
-        serviceFee: financials.serviceFee,
-        platformServiceFee: financials.platformServiceFee,
-        basePlatformServiceFee,
-        speedPlatformFee,
-        queuePlatformFee,
-        speedFee: financials.speedFee,
-        upstairsFee: financials.upstairsFee,
-        waitingFee: financials.waitingFee,
-        queueTimeFee,
-        longTaskExtraFee,
-        shareableTaskSubtotal: financials.shareableTaskSubtotal,
-        riderOnlySurchargeSubtotal: financials.riderOnlySurchargeSubtotal,
-        taskSubtotal: financials.taskSubtotal,
-        serviceSubtotal: financials.serviceSubtotal,
-        total: financials.serviceSubtotal,
-        riderBaseIncome: financials.riderBaseIncome,
-        riderBaseIncomeBeforeGuarantee: financials.riderBaseIncomeBeforeGuarantee,
-        driverFee: financials.driverFee,
-        riderFee: financials.riderFee,
-        riderIncome: financials.riderIncome,
-        estimatedRiderIncome: financials.estimatedRiderIncome,
-        riderIncomeBeforeGuarantee: financials.riderIncomeBeforeGuarantee,
-        riderGuaranteeSubsidy: financials.riderGuaranteeSubsidy,
-        riderMinimumApplied: financials.riderMinimumApplied,
-        riderMinimumTaskIncome: financials.riderMinimumTaskIncome,
-        riderIncomePolicyVersion: financials.riderIncomePolicyVersion,
-        riderMinimumIncomePolicyVersion: financials.riderMinimumIncomePolicyVersion,
-        platformFee: financials.platformFee,
-        platformIncome: financials.platformIncome,
-      };
-      }
+      price = scheme3QuoteSeed('queue',speedType,upstairsFee);
 
     } else if (isCustomTask) {
       if (!from) {
@@ -35946,17 +35937,9 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       if (!singlePointTask) {
         distance = await calculateCustomerRouteThroughStops(from, quoteStopAddresses);
 
-        price = SCHEME3_ENABLED?scheme3QuoteSeed(isCustomTask?'custom':'send',speedType,upstairsFee):calculatePrice({
-          distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
-          durationSeconds: distance.routeSegments?.[0]?.durationSeconds ?? distance.durationSeconds,
-          speedType,
-          upstairsFee,
-        });
+        price = scheme3QuoteSeed('custom',speedType,upstairsFee);
       } else {
-        price = SCHEME3_ENABLED?scheme3QuoteSeed('custom',speedType,upstairsFee,true):calculateSinglePointCustomTaskPrice({
-          speedType,
-          upstairsFee,
-        });
+        price = scheme3QuoteSeed('custom',speedType,upstairsFee,true);
       }
 
     } else {
@@ -35977,19 +35960,9 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         });
 
       if (quickServiceType) {
-        price = SCHEME3_ENABLED?scheme3QuoteSeed(quickServiceType,speedType,upstairsFee):calculateQuickServicePrice({
-          distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
-          speedType,
-          upstairsFee,
-          serviceType: quickServiceType,
-        });
+        price = scheme3QuoteSeed(quickServiceType,speedType,upstairsFee);
       } else {
-        price = SCHEME3_ENABLED?scheme3QuoteSeed(isCustomTask?'custom':'send',speedType,upstairsFee):calculatePrice({
-          distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
-          durationSeconds: distance.routeSegments?.[0]?.durationSeconds ?? distance.durationSeconds,
-          speedType,
-          upstairsFee,
-        });
+        price = scheme3QuoteSeed('send',speedType,upstairsFee);
       }
     }
 
@@ -35998,13 +35971,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       price = applyItemSizeSurchargeToPrice(price, itemSize);
     }
 
-    // 全能跑腿再加上任務處理時間費；沿用既有每分鐘費率與 70 / 30 分潤。
-    if (isCustomTask && !SCHEME3_ENABLED) {
-      price = applyCustomTaskHandlingFee(
-        price,
-        taskMinutes
-      );
-    }
+    // 全能跑腿依第三方案在 scheme3QuotePrice 統一計入預估時間，避免重複收費。
 
     const dynamicPricing = isDriveTask
       ? { enabled:false, fee:0, multiplier:1, reason:'drive_independent_pricing' }
@@ -36019,10 +35986,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
     // V2 唯一入口：第一站一般配送計價後，第二站單獨按距離階梯／代駕停靠費計價。
     // queue 與同地點任務已在上方阻擋第二站，不再執行固定 +50 舊函式。
     price = applyCustomerSecondStopPrice(price, distance, resolvedServiceMode);
-    if (SCHEME3_ENABLED) {
-      if (strictCheckout && req.query.pricingPolicy !== SCHEME3_POLICY) return res.status(409).json({success:false,code:'PRICING_CLIENT_UPDATE_REQUIRED',error:'費率已更新，請重新啟動最新版用戶端再下單。'});
-      price = scheme3QuotePrice(price,{serviceType,serviceMode:resolvedServiceMode,serviceKey,serviceGroup,queueMinutes,taskMinutes,singlePointTask},distance);
-    }
+    price = scheme3QuotePrice(price,{serviceType,serviceMode:resolvedServiceMode,serviceKey,serviceGroup,queueMinutes,taskMinutes,singlePointTask},distance);
 
     const scheduleError = customerScheduleFeasibilityError({serviceMode:resolvedServiceMode,queueMinutes,taskMinutes,orderTimingType:req.query.orderTimingType || req.query.timingType, scheduleGoal:req.query.scheduleGoal,requestedScheduleAtMs:req.query.requestedScheduleAtMs || req.query.scheduledAtMs || req.query.scheduledAt,flexibleStartAtMs:req.query.flexibleStartAtMs || req.query.scheduleWindowStartAtMs,flexibleEndAtMs:req.query.flexibleEndAtMs || req.query.scheduleWindowEndAtMs}, isQueueTask ? 0 : Number(distance?.durationSeconds || 0));
     if (scheduleError) return res.status(400).json({success:false,code:'CUSTOMER_SCHEDULE_INFEASIBLE',error:scheduleError});
@@ -36155,11 +36119,7 @@ app.post('/estimate', async (req, res) => {
 
     const distance = await getDistanceMatrixCached(pickup, dropoff);
 
-    let price = SCHEME3_ENABLED?scheme3QuoteSeed('send',speed,0):calculatePrice({
-      distanceMeters: distance.distanceMeters,
-      durationSeconds: distance.durationSeconds,
-      speedType: speed
-    });
+    let price = scheme3QuoteSeed('send',speed,0);
 
     price = applyItemSizeSurchargeToPrice(
       price,
@@ -36181,9 +36141,9 @@ app.post('/estimate', async (req, res) => {
       weatherAdjustment
     );
 
-    if(SCHEME3_ENABLED) price=scheme3QuotePrice(price,{serviceMode:'normal',serviceKey:'send'},distance);
+    price=scheme3QuotePrice(price,{serviceMode:'normal',serviceKey:'send'},distance);
     res.json({
-      ...(isScheme3(price)?{pricingPolicy:SCHEME3_POLICY,estimatedTimeFee:price.scheme3TimeFee,estimatedExecutionMinutes:price.scheme3EstimatedMinutes,estimateOnly:true}:{}),
+      pricingPolicy:SCHEME3_POLICY,estimatedTimeFee:price.scheme3TimeFee,estimatedExecutionMinutes:price.scheme3EstimatedMinutes,estimateOnly:true,
       distanceText: distance.distanceText,
       durationText: distance.durationText,
       totalFee: price.total,
@@ -39541,7 +39501,7 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
       });
     }
 
-    if (isScheme3(lockedPrice) !== SCHEME3_ENABLED || (isScheme3(lockedPrice) && (lockedQuote.checkoutContract !== CUSTOMER_CHECKOUT_RC4_CONTRACT || req.body.pricingPolicy !== SCHEME3_POLICY))) {
+    if (!isScheme3NewCheckout(lockedPrice,lockedQuote,req.body.pricingPolicy)) {
       return res.status(409).json({success:false,code:'PRICING_QUOTE_CHANGED',error:'費率版本已更新，請重新估價並確認。'});
     }
     if (Number(lockedPrice.secondStopDistanceMeters || 0) > 30000) {
