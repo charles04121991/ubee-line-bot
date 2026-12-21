@@ -8,7 +8,7 @@
   <meta property="og:title" content="快速估價｜UBee 跑腿">
   <meta property="og:description" content="幫我送、幫我取、幫我買、幫排隊、全能跑腿及代駕服務，先估價再決定是否下單。">
   <title>快速估價｜UBee 跑腿</title>
-  <!-- UBee Quick Estimate Experience V2｜2026-10-15；僅本頁 UI，不取代後端定價契約。 -->
+  <!-- iUBee Quick Estimate V2 + Pricing Plan 3 RC2；後端唯一計價及明細來源。 -->
   <style>
     :root{--yellow:#f8c832;--yellow-soft:#fff6d7;--black:#151515;--dark:#1e1e1e;--white:#fff;--paper:#f7f7f5;--line:#e7e7e4;--text:#1d1d1d;--muted:#686868;--radius:22px;--shadow:0 14px 35px rgba(20,20,20,.065)}
     *,*::before,*::after{box-sizing:border-box}
@@ -194,20 +194,8 @@
       <div class="row"><span id="distanceRowLabel">預估距離</span><strong id="distanceText">-</strong></div>
       <div class="row"><span id="durationRowLabel">預估車程</span><strong id="durationText">-</strong></div>
       <div class="row"><span>跑腿服務費小計</span><strong id="serviceSubtotalText">$0</strong></div>
-      <div class="row"><span>配送／基本服務費</span><strong id="deliveryFeeText">$0</strong></div>
-      <div class="row hidden" id="multiStopFeeRow"><span>多點配送費</span><strong id="multiStopFeeText">$0</strong></div>
-      <div class="row"><span>平台費用合計</span><strong id="serviceFeeText">$0</strong></div>
-      <div class="row hidden" id="basePlatformServiceFeeRow"><span>其中：基本平台費</span><strong id="basePlatformServiceFeeText">$0</strong></div>
-      <div class="row hidden" id="speedPlatformFeeRow"><span>其中：時效管理費</span><strong id="speedPlatformFeeText">$0</strong></div>
-      <div class="row hidden" id="queuePlatformFeeRow"><span>其中：排隊管理費</span><strong id="queuePlatformFeeText">$0</strong></div>
-      <div class="row"><span>小U 時效加價</span><strong id="speedFeeText">$0</strong></div>
-      <div class="row hidden" id="dynamicPricingFeeRow"><span>區域動態調度費</span><strong id="dynamicPricingFeeText">$0</strong></div>
+      <div id="quoteBreakdownRows"></div>
       <div class="row hidden" id="dynamicPricingRegionRow"><span>動態定價區域</span><strong id="dynamicPricingRegionText">-</strong></div>
-      <div class="row hidden" id="waitingFeeRow"><span>排隊／等待費</span><strong id="waitingFeeText">$0</strong></div>
-      <div class="row hidden" id="taskHandlingFeeRow"><span>任務處理費</span><strong id="taskHandlingFeeText">$0</strong></div>
-      <div class="row hidden" id="itemSizeFeeRow"><span>物品體積附加費</span><strong id="itemSizeFeeText">$0</strong></div>
-      <div class="row hidden" id="upstairsFeeRow"><span>樓層搬運費</span><strong id="upstairsFeeText">$0</strong></div>
-      <div class="row hidden" id="weatherFeeRow"><span>天候保障費</span><strong id="weatherFeeText">$0</strong></div>
       <div class="row hidden" id="advancePaymentRow"><span>預估代墊費用</span><strong id="advancePaymentText">$0</strong></div>
       <div class="row"><span>客人預估應付總額</span><strong id="customerTotalText">$0</strong></div>
       <div class="row"><span>定價版本</span><strong id="pricingVersionText">由後端回傳</strong></div>
@@ -442,27 +430,9 @@
     const durationText = document.getElementById('durationText');
 
     const serviceSubtotalText = document.getElementById('serviceSubtotalText');
-    const deliveryFeeText = document.getElementById('deliveryFeeText');
-    const multiStopFeeRow = document.getElementById('multiStopFeeRow');
-    const multiStopFeeText = document.getElementById('multiStopFeeText');
-    const serviceFeeText = document.getElementById('serviceFeeText');
-    const basePlatformServiceFeeRow = document.getElementById('basePlatformServiceFeeRow');
-    const basePlatformServiceFeeText = document.getElementById('basePlatformServiceFeeText');
-    const speedPlatformFeeRow = document.getElementById('speedPlatformFeeRow');
-    const speedPlatformFeeText = document.getElementById('speedPlatformFeeText');
-    const queuePlatformFeeRow = document.getElementById('queuePlatformFeeRow');
-    const queuePlatformFeeText = document.getElementById('queuePlatformFeeText');
-    const speedFeeText = document.getElementById('speedFeeText');
-    const dynamicPricingFeeRow = document.getElementById('dynamicPricingFeeRow');
-    const dynamicPricingFeeText = document.getElementById('dynamicPricingFeeText');
+    const quoteBreakdownRows = document.getElementById('quoteBreakdownRows');
     const dynamicPricingRegionRow = document.getElementById('dynamicPricingRegionRow');
     const dynamicPricingRegionText = document.getElementById('dynamicPricingRegionText');
-
-    const waitingFeeRow = document.getElementById('waitingFeeRow');
-    const waitingFeeText = document.getElementById('waitingFeeText');
-
-    const taskHandlingFeeRow = document.getElementById('taskHandlingFeeRow');
-    const taskHandlingFeeText = document.getElementById('taskHandlingFeeText');
 
     const advancePaymentRow = document.getElementById('advancePaymentRow');
     const advancePaymentText = document.getElementById('advancePaymentText');
@@ -471,12 +441,6 @@
     const pricingVersionText = document.getElementById('pricingVersionText');
     const quoteExpiryText = document.getElementById('quoteExpiryText');
     const resultNotice = document.getElementById('resultNotice');
-    const itemSizeFeeRow = document.getElementById('itemSizeFeeRow');
-    const itemSizeFeeText = document.getElementById('itemSizeFeeText');
-    const upstairsFeeRow = document.getElementById('upstairsFeeRow');
-    const upstairsFeeText = document.getElementById('upstairsFeeText');
-    const weatherFeeRow = document.getElementById('weatherFeeRow');
-    const weatherFeeText = document.getElementById('weatherFeeText');
     let quoteExpiresAtMs = 0;
     let quoteTimer = null;
 
@@ -713,6 +677,7 @@
       const advancePayment = config.showAdvance ? numberValue(advanceInput) : 0;
 
       const params = new URLSearchParams({
+        pricingPolicy: 'scheme3_actual_v1',
         serviceType: selectedService,
         serviceMode: config.mode,
         from,
@@ -749,12 +714,28 @@
       row.classList.toggle('hidden', !visible);
     }
 
+function requirePlan3Quote(data) {
+  const validMoney=value=>Number.isSafeInteger(value)&&value>=0;
+  if(data?.pricingPolicy!=='scheme3_actual_v1'||data.scheme3TimeState!=='estimated'||
+     !validMoney(data.serviceSubtotal)||!validMoney(data.advancePayment)||!validMoney(data.customerPayableTotal)||
+     data.serviceSubtotal+data.advancePayment!==data.customerPayableTotal||
+     !Array.isArray(data.quoteBreakdown)||data.quoteBreakdown.length===0||
+     !data.quoteBreakdown.every(row=>typeof row?.label==='string'&&row.label.trim()&&validMoney(row.value))||
+     data.quoteBreakdown.reduce((sum,row)=>sum+row.value,0)!==data.serviceSubtotal||
+     typeof data.quoteId!=='string'||!data.quoteId.trim()||
+     !Number.isFinite(data.expiresAtMs)||data.expiresAtMs<=Date.now()){
+    throw new Error('正式費率或估價資料尚未同步，請重新估價或重新開啟最新版。');
+  }
+  return data;
+}
+
     function updateResult(data) {
+      requirePlan3Quote(data);
       const config = getCurrentConfig();
 
-      const advancePayment = Number(data.advancePayment || 0);
-      const serviceSubtotal = Number(data.serviceSubtotal || 0);
-      const customerTotal = Number(data.customerPayableTotal || data.payableTotal || data.total || 0);
+      const advancePayment = data.advancePayment;
+      const serviceSubtotal = data.serviceSubtotal;
+      const customerTotal = data.customerPayableTotal;
 
       totalPrice.textContent = money(customerTotal);
 
@@ -785,88 +766,29 @@
       }
 
       serviceSubtotalText.textContent = money(serviceSubtotal);
-      deliveryFeeText.textContent = money(data.deliveryFee);
-      const multiStopFee = Number(data.multiStopFee || data.extraStopFee || 0);
-      multiStopFeeText.textContent = money(multiStopFee);
-      setRowVisible(multiStopFeeRow, multiStopFee > 0);
-      serviceFeeText.textContent = money(data.serviceFee);
-      speedFeeText.textContent = money(data.speedFee);
-
-      const basePlatformServiceFee=Number(
-        data.basePlatformServiceFee??
-        Math.max(
-          0,
-          Number(data.serviceFee||0)-
-          Number(data.speedPlatformFee||0)-
-          Number(data.queuePlatformFee||0)
-        )
-      );
+      quoteBreakdownRows.replaceChildren(...data.quoteBreakdown.map(item=>{
+        const row=document.createElement('div');row.className='row';
+        const label=document.createElement('span');label.textContent=item.label;
+        const amount=document.createElement('strong');amount.textContent=money(item.value);
+        row.append(label,amount);return row;
+      }));
+      const dynamicPricingRegion=data.dynamicPricingRegion||data.dynamicPricing?.region||{};
+      const dynamicPricingFee=Number(data.dynamicPricingFee||0);
+      dynamicPricingRegionText.textContent=dynamicPricingRegion.regionLabel||[dynamicPricingRegion.city,dynamicPricingRegion.district].filter(Boolean).join('')||'-';
+      setRowVisible(dynamicPricingRegionRow,dynamicPricingFee>0||!!dynamicPricingRegion.regionLabel);
       const speedPlatformFee=Number(data.speedPlatformFee||0);
       const queuePlatformFee=Number(data.queuePlatformFee||0);
-
-      basePlatformServiceFeeText.textContent=money(basePlatformServiceFee);
-      speedPlatformFeeText.textContent=money(speedPlatformFee);
-      queuePlatformFeeText.textContent=money(queuePlatformFee);
-      setRowVisible(basePlatformServiceFeeRow,basePlatformServiceFee>0);
-      setRowVisible(speedPlatformFeeRow,speedPlatformFee>0);
-      setRowVisible(queuePlatformFeeRow,queuePlatformFee>0);
-
-      const dynamicPricingFee = Number(data.dynamicPricingFee || data.dynamicFee || 0);
-      const dynamicRegion =
-        data.dynamicPricingRegion ||
-        data.dynamicPricing?.region ||
-        {};
-
-      dynamicPricingFeeText.textContent = money(dynamicPricingFee);
-      dynamicPricingRegionText.textContent =
-        dynamicRegion.regionLabel ||
-        [dynamicRegion.city, dynamicRegion.district].filter(Boolean).join('') ||
-        '-';
-
-      setRowVisible(dynamicPricingFeeRow, dynamicPricingFee > 0);
-      setRowVisible(
-        dynamicPricingRegionRow,
-        dynamicPricingFee > 0 || !!dynamicRegion.regionLabel
-      );
-
-      const waitingFee = Number(data.waitingFee || 0);
-      const taskHandlingFee = Number(data.taskHandlingFee || 0);
-
-      waitingFeeText.textContent = money(waitingFee);
-      taskHandlingFeeText.textContent = money(taskHandlingFee);
-      advancePaymentText.textContent = money(advancePayment);
-      customerTotalText.textContent = money(customerTotal);
-      pricingVersionText.textContent=
-        data.routePricingVersion||
-        data.fareMode||
-        'Profit Pricing V1';
-      const expirySeconds=Math.max(
-        0,
-        Number(data.quoteExpiresInSeconds??600)
-      );
-      quoteExpiryText.textContent=expirySeconds>0
-        ? `${Math.max(1,Math.ceil(expirySeconds/60))} 分鐘`
-        : '請重新估價';
-
-      setRowVisible(waitingFeeRow, waitingFee > 0 || data.serviceMode === 'queue');
-      setRowVisible(taskHandlingFeeRow, taskHandlingFee > 0 || data.serviceMode === 'custom');
-      setRowVisible(advancePaymentRow, config.showAdvance || advancePayment > 0);
-      const itemSizeFee = Number(data.itemSizeFee || 0);
-      const upstairsFee = Number(data.upstairsFee || 0);
-      const weatherFee = Number(data.weatherFee || 0);
-      itemSizeFeeText.textContent = money(itemSizeFee);
-      upstairsFeeText.textContent = money(upstairsFee);
-      weatherFeeText.textContent = money(weatherFee);
-      setRowVisible(itemSizeFeeRow, itemSizeFee > 0);
-      setRowVisible(upstairsFeeRow, upstairsFee > 0);
-      setRowVisible(weatherFeeRow, weatherFee > 0);
+      advancePaymentText.textContent=money(advancePayment);
+      customerTotalText.textContent=money(customerTotal);
+      pricingVersionText.textContent='第三方案';
+      setRowVisible(advancePaymentRow,config.showAdvance||advancePayment>0);
       if (config.mode === 'drive') {
         speedText.textContent = '獨立代駕費率';
         distanceRowLabel.textContent = '代駕路線距離';
         durationRowLabel.textContent = '預估車程';
       }
       // 後端回傳的 expiresAtMs 才是正式報價期限；切勿自行保證固定 10 分鐘。
-      quoteExpiresAtMs = Number(data.expiresAtMs || 0) || (Date.now() + Math.max(0, Number(data.quoteExpiresInSeconds || 0)) * 1000);
+      quoteExpiresAtMs = data.expiresAtMs;
       if (quoteTimer) clearInterval(quoteTimer);
       orderButton.disabled = false;
       orderButton.innerHTML = '前往 UBee 正式下單 <svg class="icon"><use href="#i-arrow"/></svg>';
@@ -918,10 +840,10 @@
       }
 
       if(queuePlatformFee>0){
-        notice+=` 排隊管理費 ${money(queuePlatformFee)} 已包含在平台費用合計內。`;
+        notice+=` 排隊平台管理費 ${money(queuePlatformFee)} 已列於服務費明細。`;
       }
 
-      resultNotice.textContent = notice;
+      resultNotice.textContent = notice + ' 此為預估金額，正式任務依實際執行時間結算；已另收等候費的時間不重複計費，超過客戶已同意上限須再確認。';
     }
 
     function renderServiceChoices(group){
@@ -986,6 +908,7 @@
       }
 
       let thisRequest = 0;
+      hideResult();
       try {
         setLoading(true);
 
