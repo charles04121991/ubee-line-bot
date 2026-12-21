@@ -28589,6 +28589,71 @@ app.post('/api/merchant/bind', async (req, res) => {
   }
 });
 
+// Third pricing plan candidate. Enable new customer quotes only after coordinated staging.
+const SCHEME3_POLICY = 'scheme3_actual_v1';
+const SCHEME3_ENABLED = process.env.UBEE_PRICING_SCHEME3_ENABLED === '1';
+const isScheme3 = order => order?.pricingPolicy === SCHEME3_POLICY;
+const scheme3Money = value => Math.max(0, Math.round(Number(value) || 0));
+function scheme3Mode(data) {
+  const mode=resolveCustomerServiceMode(data);
+  return mode==='normal' ? (getQuickServicePricingType(data) || 'send') : mode;
+}
+function scheme3Rate(mode) {return mode==='queue'||mode==='drive'?5:mode==='custom'?3:2;}
+function scheme3Terms(mode) {
+  return {floor:{send:100,pickup:80,buy:85,queue:145,custom:120,drive:350}[mode],perKm:mode==='custom'?12:mode==='queue'?0:10,perMinute:scheme3Rate(mode)};
+}
+// First leg only for ordinary routes. Second leg remains in original independent tier.
+function scheme3QuoteSeed(mode,speedType,upstairsFee=0,singlePoint=false) {
+  const basePlatformServiceFee=mode==='pickup'||mode==='buy'?15:20;
+  const speedPlatformFee=getPlatformSpeedManagementFee(speedType);
+  const fareMode=mode==='queue'?'queue':mode==='pickup'||mode==='buy'?'quick_'+mode:mode==='custom'&&singlePoint?'custom_single_point':'route_tiered_profit_v4';
+  const financial=calculateFinancialSplit({deliveryFee:70,serviceFee:basePlatformServiceFee+speedPlatformFee,speedFee:scheme3Money(getSpeedOption(speedType).fee),upstairsFee,riderMinimumTaskIncomeOverride:58});
+  return {...financial,baseFee:70,basePlatformServiceFee,speedPlatformFee,fareMode,total:financial.serviceSubtotal};
+}
+function scheme3QuotePrice(price, data, route) {
+  const mode=scheme3Mode(data), terms=scheme3Terms(mode);
+  const minutes=mode==='queue'?scheme3Money(data.queueMinutes):Math.ceil(Math.max(0,Number(route?.durationSeconds||0))/60)+(mode==='custom'?scheme3Money(data.taskMinutes):0);
+  const result={...price,serviceMode:resolveCustomerServiceMode(data),pricingPolicy:SCHEME3_POLICY,scheme3Mode:mode,scheme3EstimatedMinutes:minutes,durationMinutes:minutes,scheme3PerMinute:terms.perMinute,scheme3Minimum:terms.floor,scheme3TimeFee:0,scheme3TimeState:'estimated',scheme3MinimumAdjustment:0};
+  if(mode!=='drive'){
+    const meters=mode==='queue'||data.singlePointTask?0:Number(route?.routeSegments?.[0]?.distanceMeters??route?.distanceMeters??0);
+    const km=Math.max(0,meters/1000), rate=terms.perKm;
+    const shortKm=Math.max(0,Math.min(km,mode==='pickup'||mode==='buy'?5:8)-3);
+    const middleKm=mode==='pickup'||mode==='buy'?Math.max(0,Math.min(km,8)-5):0;
+    const longKm=Math.max(0,km-8);
+    const distanceFee=Math.round(Math.max(0,km-3)*rate);
+    const speedPlatformFee=scheme3Money(price.speedPlatformFee);
+    const basePlatformServiceFee=mode==='pickup'||mode==='buy'?15:20;
+    const round=mode==='send'||(mode==='custom'&&!data.singlePointTask);
+    const preRound=70+distanceFee+basePlatformServiceFee+speedPlatformFee+scheme3Money(price.speedFee)+scheme3Money(price.upstairsFee);
+    const quoteRoundingFee=round?Math.ceil(preRound/10)*10-preRound:0;
+    Object.assign(result,{baseFee:70,includedKm:mode==='queue'?0:3,firstStopDistanceKm:km,distanceKm:mode==='queue'||data.singlePointTask?0:Math.round(Number(route?.distanceMeters||0)/10)/100,routePricingVersion:SCHEME3_POLICY,scheme3PerKm:rate,billableDistanceKm:mode==='queue'?0:Math.max(0,km-3),shortBillableDistanceKm:shortKm,scheme3MiddleDistanceKm:middleKm,longBillableDistanceKm:longKm,shortDistanceFee:Math.round(shortKm*rate),scheme3MiddleDistanceFee:Math.round(middleKm*rate),longDistanceFee:Math.round(longKm*rate),distanceFee,normalDeliveryFee:70+distanceFee,routeGuaranteeDeliveryFee:70+distanceFee,routeGuaranteeApplied:false,guaranteedDeliveryFee:70+distanceFee,quoteRoundUnit:round?10:1,quoteRoundingFee,scheme3BaseDeliveryFee:70+distanceFee+quoteRoundingFee,basePlatformServiceFee,speedPlatformFee,scheme3BaseServiceFee:basePlatformServiceFee+speedPlatformFee,taskHandlingFee:0,timeFee:0,baseWaitingFee:0,operationalWaitingFee:0,waitingFee:0,riderMinimumTaskIncome:58});
+  }
+  const estimated=scheme3ApplyTime(result,minutes,'estimated');
+  for(const key of ['advancePayment','advanceAmount','riderAdvanceAmount','customerPayableTotal','payableTotal','riderDisplayTotal','finalTotal','customerTotalWithAdvance','cashCollectAmount','riderCollectAmount','cashServiceNet','cashDueToPlatform','platformReceivable','riderDueToPlatform'])delete estimated[key];
+  return estimated;
+}
+// Minimum is on base service + time, before independently preserved surcharges.
+// Time is explicitly separate from the rider guarantee so its agreed sharing cannot be absorbed by it.
+function scheme3ApplyTime(order, minutes, state) {
+  const result={...order}, mode=result.scheme3Mode, terms=scheme3Terms(mode);
+  const timeFee=scheme3Money(minutes)*terms.perMinute;
+  Object.assign(result,{scheme3TimeFee:timeFee,scheme3TimeState:state,scheme3BilledMinutes:scheme3Money(minutes)});
+  if(mode==='drive') {
+    recalculateOrderFinancials(result);
+    if(state==='estimated')result.total=result.serviceSubtotal;
+    return result;
+  }
+  const queue=mode==='queue', queuePlatformFee=queue?Math.ceil(minutes/30)*5:0;
+  const longTaskExtraFee=queue&&minutes>240?100:0;
+  const baseWaitingFee=queue?timeFee+longTaskExtraFee:0;
+  const serviceFee=scheme3Money(result.scheme3BaseServiceFee)+queuePlatformFee;
+  const baseDeliveryFee=scheme3Money(result.scheme3BaseDeliveryFee);
+  const minimumAdjustment=Math.max(0,terms.floor-(baseDeliveryFee+serviceFee+timeFee+longTaskExtraFee+scheme3Money(result.speedFee)+scheme3Money(result.upstairsFee)));
+  Object.assign(result,{deliveryFee:baseDeliveryFee+minimumAdjustment,scheme3MinimumAdjustment:minimumAdjustment,serviceFee,queuePlatformFee,queueTimeFee:queue?timeFee:0,longTaskExtraFee,baseWaitingFee,waitingFee:baseWaitingFee+scheme3Money(result.operationalWaitingFee),taskHandlingFee:queue?0:timeFee,timeFee:0});
+  recalculateOrderFinancials(result);
+  if(state==='estimated')result.total=result.serviceSubtotal;
+  return result;
+}
 const PRICING = {
   // 騎士分潤比例
   driverRatio: 0.7,
@@ -29094,7 +29159,11 @@ function buildWaitingStageFinalization(order = {}, stage, nowMs = Date.now()) {
           Math.round(Number(order.dropoffWaitingFee || 0))
         );
 
-  const operationalWaitingFee = pickupFee + dropoffFee;
+  const priorDropoff = isScheme3(order)?scheme3Money(order.scheme3PriorDropoffWaitingFee):0;
+  const operationalWaitingFee = pickupFee + dropoffFee + priorDropoff;
+  const taskStart=Number(order.scheme3StartedAtMs||0);
+  const excludedMs=isScheme3(order)&&taskStart>0&&calculation.fee>0&&startedAtMs>0
+    ? Math.max(0,endedAtMs-Math.max(taskStart,startedAtMs+Number(calculation.freeMinutes||0)*60000)):0;
   const baseWaitingFee = getOrderBaseWaitingFee(order);
   const waitingFee = baseWaitingFee + operationalWaitingFee;
 
@@ -29110,6 +29179,7 @@ function buildWaitingStageFinalization(order = {}, stage, nowMs = Date.now()) {
     [fields.fee]:
       calculation.fee,
 
+    ...(isScheme3(order)?{scheme3WaitingExcludedMs:scheme3Money(order.scheme3WaitingExcludedMs)+excludedMs}:{}),
     baseWaitingFee,
     operationalWaitingFee,
     waitingFee,
@@ -29128,6 +29198,7 @@ function buildWaitingStageFinalization(order = {}, stage, nowMs = Date.now()) {
 
 function copyOrderFinancialFields(target, financialOrder) {
   const fields = [
+    ...(isScheme3(financialOrder)?['scheme3TimeFee','scheme3TimeState','scheme3BilledMinutes','scheme3MinimumAdjustment','taskHandlingFee','timeFee','baseWaitingFee','queueTimeFee','queuePlatformFee','longTaskExtraFee','shareableTaskSubtotal','riderOnlySurchargeSubtotal','riderBaseIncome','riderBaseIncomeBeforeGuarantee','stackRiderIncomeBeforeSubsidy','stackRiderIncomeAfterSubsidy','stackPlatformIncomeBeforeSubsidy','stackPlatformIncomeAfterSubsidy']:[]),
     'deliveryFee',
     'serviceFee',
     'platformServiceFee',
@@ -32185,6 +32256,7 @@ function calculateFinancialSplit({
   returnTripFee = 0,
   specialTaskFee = 0,
   taskHandlingFee = 0,
+  scheme3SeparateTime = false,
 
   // B｜100% 小U
   speedFee = 0,
@@ -32237,12 +32309,13 @@ function calculateFinancialSplit({
 
   const riderIncomeInfo =
     calculateRiderTaskIncomeWithMinimum(
-      shareableTaskSubtotal,
+      shareableTaskSubtotal - (scheme3SeparateTime ? safeTaskHandlingFee : 0),
       riderMinimumTaskIncomeOverride === null ? PRICING.riderMinimumTaskIncome : riderMinimumTaskIncomeOverride
     );
 
+  const separateTimeIncome = scheme3SeparateTime ? Math.round(safeTaskHandlingFee * PRICING.driverRatio) : 0;
   const riderBaseIncome =
-    riderIncomeInfo.riderIncome + secondStopRiderIncome;
+    riderIncomeInfo.riderIncome + secondStopRiderIncome + separateTimeIncome;
 
   // B｜這一桶全部直接給小U，不再乘 70%。
   const riderOnlySurchargeSubtotal =
@@ -32318,9 +32391,9 @@ function calculateFinancialSplit({
     // 這裡的「保底前收入」包含 100% 小U加價，
     // 因此 riderIncome - riderIncomeBeforeGuarantee 仍只會等於真正的保底補貼。
     riderBaseIncomeBeforeGuarantee:
-      riderIncomeInfo.riderIncomeBeforeGuarantee + secondStopRiderIncome,
+      riderIncomeInfo.riderIncomeBeforeGuarantee + secondStopRiderIncome + separateTimeIncome,
     riderIncomeBeforeGuarantee:
-      riderIncomeInfo.riderIncomeBeforeGuarantee + secondStopRiderIncome +
+      riderIncomeInfo.riderIncomeBeforeGuarantee + secondStopRiderIncome + separateTimeIncome +
       riderOnlySurchargeSubtotal,
     riderGuaranteeSubsidy:
       riderIncomeInfo.riderGuaranteeSubsidy,
@@ -33112,6 +33185,16 @@ function applyCustomTaskHandlingFee(
   return result;
 }
 
+function scheme3PreserveStackSubsidy(order) {
+  if(!isScheme3(order))return order;
+  const subsidy=scheme3Money(order.stackTransferSubsidy);
+  if(!subsidy)return order;
+  const gross=scheme3Money(order.platformIncome);
+  if(subsidy>gross)throw new Error('SCHEME3_STACK_SUBSIDY_MANUAL_REVIEW');
+  const income=scheme3Money(order.riderIncome), before=scheme3Money(order.riderIncomeBeforeGuarantee);
+  Object.assign(order,{stackRiderIncomeBeforeSubsidy:income,stackRiderIncomeAfterSubsidy:income+subsidy,stackPlatformIncomeBeforeSubsidy:gross,stackPlatformIncomeAfterSubsidy:gross-subsidy,riderIncome:income+subsidy,driverFee:income+subsidy,riderFee:income+subsidy,estimatedRiderIncome:income+subsidy,riderIncomeBeforeGuarantee:before+subsidy,platformFee:gross-subsidy,platformIncome:gross-subsidy,cashDueToPlatform:gross-subsidy,platformReceivable:gross-subsidy,riderDueToPlatform:gross-subsidy});
+  return order;
+}
 function recalculateOrderFinancials(order) {
   if (!order) {
     return order;
@@ -33130,8 +33213,9 @@ function recalculateOrderFinancials(order) {
     }
     const secondStopFee = order.multiStopPricingVersion === CUSTOMER_MULTISTOP_V2_VERSION ? Math.max(0, Math.round(Number(order.multiStopFee || 0))) : 0;
     const multiStopRiderIncome = Math.round(secondStopFee * 0.6);
-    const riderIncome = riderBaseIncome + Math.round(nightFee * 0.8) + Math.round(waitingFee * 0.8) + multiStopRiderIncome;
-    const serviceSubtotal = baseFare + nightFee + waitingFee + secondStopFee;
+    const timeFee = isScheme3(order) ? scheme3Money(order.scheme3TimeFee) : 0;
+    const riderIncome = riderBaseIncome + Math.round(nightFee * 0.8) + Math.round(waitingFee * 0.8) + multiStopRiderIncome + Math.round(timeFee * 0.8);
+    const serviceSubtotal = baseFare + nightFee + waitingFee + secondStopFee + timeFee;
     order.multiStopRiderIncome=multiStopRiderIncome;order.multiStopPlatformIncome=secondStopFee-multiStopRiderIncome;
     const platformFee = Math.max(0, serviceSubtotal - riderIncome);
     order.deliveryFee = baseFare;
@@ -33257,6 +33341,7 @@ function recalculateOrderFinancials(order) {
     returnTripFee: order.returnTripFee,
     specialTaskFee: order.specialTaskFee,
     taskHandlingFee: order.taskHandlingFee,
+    scheme3SeparateTime: isScheme3(order),
 
     serviceFee: order.serviceFee,
 
@@ -33470,7 +33555,7 @@ function recalculateOrderFinancials(order) {
       cashDueToPlatform;
   }
 
-  return order;
+  return scheme3PreserveStackSubsidy(order);
 }
 
 function createMainMenuFlex() {
@@ -35725,7 +35810,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         Math.round(Number(req.query.queueMinutes || 30))
       );
 
-      if (queueMinutes <= 0) {
+      if (!Number.isFinite(queueMinutes) || queueMinutes <= 0) {
         return res.status(400).json({
           success: false,
           error: '請輸入正確的預估排隊時間',
@@ -35739,6 +35824,8 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         });
       }
 
+      if(SCHEME3_ENABLED)price=scheme3QuoteSeed('queue',speedType,upstairsFee);
+      else {
       const queueTimeFee = Math.max(
         0,
         queueMinutes * PRICING.queuePerMinute
@@ -35820,6 +35907,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         platformFee: financials.platformFee,
         platformIncome: financials.platformIncome,
       };
+      }
 
     } else if (isCustomTask) {
       if (!from) {
@@ -35834,7 +35922,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         Math.round(Number(req.query.taskMinutes || 30))
       );
 
-      if (taskMinutes <= 0) {
+      if (!Number.isFinite(taskMinutes) || taskMinutes <= 0) {
         return res.status(400).json({
           success: false,
           error: '請輸入正確的預估任務處理時間',
@@ -35858,14 +35946,14 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
       if (!singlePointTask) {
         distance = await calculateCustomerRouteThroughStops(from, quoteStopAddresses);
 
-        price = calculatePrice({
+        price = SCHEME3_ENABLED?scheme3QuoteSeed(isCustomTask?'custom':'send',speedType,upstairsFee):calculatePrice({
           distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
           durationSeconds: distance.routeSegments?.[0]?.durationSeconds ?? distance.durationSeconds,
           speedType,
           upstairsFee,
         });
       } else {
-        price = calculateSinglePointCustomTaskPrice({
+        price = SCHEME3_ENABLED?scheme3QuoteSeed('custom',speedType,upstairsFee,true):calculateSinglePointCustomTaskPrice({
           speedType,
           upstairsFee,
         });
@@ -35889,14 +35977,14 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
         });
 
       if (quickServiceType) {
-        price = calculateQuickServicePrice({
+        price = SCHEME3_ENABLED?scheme3QuoteSeed(quickServiceType,speedType,upstairsFee):calculateQuickServicePrice({
           distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
           speedType,
           upstairsFee,
           serviceType: quickServiceType,
         });
       } else {
-        price = calculatePrice({
+        price = SCHEME3_ENABLED?scheme3QuoteSeed(isCustomTask?'custom':'send',speedType,upstairsFee):calculatePrice({
           distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
           durationSeconds: distance.routeSegments?.[0]?.durationSeconds ?? distance.durationSeconds,
           speedType,
@@ -35911,7 +35999,7 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
     }
 
     // 全能跑腿再加上任務處理時間費；沿用既有每分鐘費率與 70 / 30 分潤。
-    if (isCustomTask) {
+    if (isCustomTask && !SCHEME3_ENABLED) {
       price = applyCustomTaskHandlingFee(
         price,
         taskMinutes
@@ -35931,6 +36019,10 @@ app.get('/api/quote', customerAuthOptional, async (req, res) => {
     // V2 唯一入口：第一站一般配送計價後，第二站單獨按距離階梯／代駕停靠費計價。
     // queue 與同地點任務已在上方阻擋第二站，不再執行固定 +50 舊函式。
     price = applyCustomerSecondStopPrice(price, distance, resolvedServiceMode);
+    if (SCHEME3_ENABLED) {
+      if (strictCheckout && req.query.pricingPolicy !== SCHEME3_POLICY) return res.status(409).json({success:false,code:'PRICING_CLIENT_UPDATE_REQUIRED',error:'費率已更新，請重新啟動最新版用戶端再下單。'});
+      price = scheme3QuotePrice(price,{serviceType,serviceMode:resolvedServiceMode,serviceKey,serviceGroup,queueMinutes,taskMinutes,singlePointTask},distance);
+    }
 
     const scheduleError = customerScheduleFeasibilityError({serviceMode:resolvedServiceMode,queueMinutes,taskMinutes,orderTimingType:req.query.orderTimingType || req.query.timingType, scheduleGoal:req.query.scheduleGoal,requestedScheduleAtMs:req.query.requestedScheduleAtMs || req.query.scheduledAtMs || req.query.scheduledAt,flexibleStartAtMs:req.query.flexibleStartAtMs || req.query.scheduleWindowStartAtMs,flexibleEndAtMs:req.query.flexibleEndAtMs || req.query.scheduleWindowEndAtMs}, isQueueTask ? 0 : Number(distance?.durationSeconds || 0));
     if (scheduleError) return res.status(400).json({success:false,code:'CUSTOMER_SCHEDULE_INFEASIBLE',error:scheduleError});
@@ -36063,7 +36155,7 @@ app.post('/estimate', async (req, res) => {
 
     const distance = await getDistanceMatrixCached(pickup, dropoff);
 
-    let price = calculatePrice({
+    let price = SCHEME3_ENABLED?scheme3QuoteSeed('send',speed,0):calculatePrice({
       distanceMeters: distance.distanceMeters,
       durationSeconds: distance.durationSeconds,
       speedType: speed
@@ -36089,7 +36181,9 @@ app.post('/estimate', async (req, res) => {
       weatherAdjustment
     );
 
+    if(SCHEME3_ENABLED) price=scheme3QuotePrice(price,{serviceMode:'normal',serviceKey:'send'},distance);
     res.json({
+      ...(isScheme3(price)?{pricingPolicy:SCHEME3_POLICY,estimatedTimeFee:price.scheme3TimeFee,estimatedExecutionMinutes:price.scheme3EstimatedMinutes,estimateOnly:true}:{}),
       distanceText: distance.distanceText,
       durationText: distance.durationText,
       totalFee: price.total,
@@ -39404,224 +39498,21 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
     const isCustomSinglePointTask =
       data.serviceMode === 'custom' && data.singlePointTask === true;
 
-    if (data.serviceMode === 'drive') {
-      distance = await calculateCustomerRouteThroughStops(data.pickupAddress, Array.isArray(data.deliveryStops)&&data.deliveryStops.length>1 ? data.deliveryStops : [data.dropoffAddress]);
-      price = calculateDrivePrice({ distanceMeters:distance.distanceMeters, nowMs:getDrivePricingReferenceMs(data) });
-    } else     if (data.serviceMode === 'queue') {
-  const queueMinutes = Math.max(
-    0,
-    Math.round(Number(data.queueMinutes || 0))
-  );
+    // Order amount comes solely from the validated locked quote below.
+    // Route data is still refreshed for scheduling/dispatch, but do not recalculate or duplicate fares.
+    if(data.serviceMode==='drive'){
+      distance=await calculateCustomerRouteThroughStops(data.pickupAddress,Array.isArray(data.deliveryStops)&&data.deliveryStops.length>1?data.deliveryStops:[data.dropoffAddress]);
+    }else if(data.serviceMode==='queue'){
+      const minutes=Math.max(0,Math.round(Number(data.queueMinutes||0)));
+      if(!Number.isFinite(minutes)||minutes<=0||minutes>PRICING.maxQuoteTimeMinutes)return res.status(400).json({success:false,error:'請輸入有效的預估排隊時間。'});
+    }else if(isCustomSinglePointTask){
+      distance={distanceMeters:0,durationSeconds:0,distanceKm:0,durationMinutes:0,distanceText:'單點任務',durationText:`${data.taskMinutes} 分鐘內`};
+    }else{
+      const stops=Array.isArray(data.deliveryStops)&&data.deliveryStops.length>1?data.deliveryStops:[{dropoffAddress:data.dropoffAddress}];
+      distance=await calculateCustomerRouteThroughStops(data.pickupAddress,stops);
+      if(!distance||!Number.isFinite(Number(distance.distanceMeters))||Number(distance.distanceMeters)<0)return res.status(400).json({success:false,error:'地址無法計算距離，請確認取件與送達地址是否完整'});
+    }
 
-  if (queueMinutes <= 0) {
-    return res.status(400).json({
-      success: false,
-      error: '請輸入正確的預估排隊時間',
-    });
-  }
-
-  if (queueMinutes > PRICING.maxQuoteTimeMinutes) {
-    return res.status(400).json({
-      success: false,
-      error: `排隊時間超過 ${PRICING.maxQuoteTimeMinutes} 分鐘，建議改由 iUBee 跑腿客服協助確認費用。`,
-    });
-  }
-
-  const deliveryFee = Math.max(
-    0,
-    Math.round(Number(PRICING.queueBaseFee || 0))
-  );
-
-  const basePlatformServiceFee = Math.max(
-    0,
-    Math.round(Number(PRICING.serviceFee || 0))
-  );
-
-  const upstairsFee = getCanonicalUpstairsFee(
-    data.upstairsOption
-  );
-
-  const queueTimeFee = Math.max(
-    0,
-    queueMinutes * PRICING.queuePerMinute
-  );
-
-  const longTaskExtraFee =
-    queueMinutes > PRICING.queueLongTaskThresholdMinutes
-      ? PRICING.queueLongTaskExtraFee
-      : 0;
-
-  const waitingFee =
-    queueTimeFee +
-    longTaskExtraFee;
-
-  const speed = getSpeedOption(
-    data.speedType || 'standard'
-  );
-
-  const speedFee = Math.max(
-    0,
-    Math.round(Number(speed.fee || 0))
-  );
-
-  const speedPlatformFee =
-    getPlatformSpeedManagementFee(data.speedType || 'standard');
-
-  const queuePlatformFee =
-    getQueuePlatformManagementFee(queueMinutes);
-
-  const serviceFee =
-    basePlatformServiceFee +
-    speedPlatformFee +
-    queuePlatformFee;
-
-  const financials = calculateFinancialSplit({
-    deliveryFee,
-    serviceFee,
-    speedFee,
-    upstairsFee,
-    waitingFee,
-  });
-
-  price = {
-    fareMode: 'queue',
-
-    deliveryFee:
-      financials.deliveryFee,
-
-    serviceFee:
-      financials.serviceFee,
-
-    platformServiceFee:
-      financials.platformServiceFee,
-
-    basePlatformServiceFee,
-    speedPlatformFee,
-    queuePlatformFee,
-
-    speedFee:
-      financials.speedFee,
-
-    upstairsFee:
-      financials.upstairsFee,
-
-    waitingFee:
-      financials.waitingFee,
-
-    queueTimeFee,
-    longTaskExtraFee,
-
-    shareableTaskSubtotal:
-      financials.shareableTaskSubtotal,
-
-    riderOnlySurchargeSubtotal:
-      financials.riderOnlySurchargeSubtotal,
-
-    taskSubtotal:
-      financials.taskSubtotal,
-
-    serviceSubtotal:
-      financials.serviceSubtotal,
-
-    total:
-      financials.serviceSubtotal,
-
-    riderBaseIncome:
-      financials.riderBaseIncome,
-
-    riderBaseIncomeBeforeGuarantee:
-      financials.riderBaseIncomeBeforeGuarantee,
-
-    driverFee:
-      financials.driverFee,
-
-    riderFee:
-      financials.riderFee,
-
-    riderIncome:
-      financials.riderIncome,
-
-    estimatedRiderIncome:
-      financials.estimatedRiderIncome,
-
-    riderIncomeBeforeGuarantee:
-      financials.riderIncomeBeforeGuarantee,
-
-    riderGuaranteeSubsidy:
-      financials.riderGuaranteeSubsidy,
-
-    riderMinimumApplied:
-      financials.riderMinimumApplied,
-
-    riderMinimumTaskIncome:
-      financials.riderMinimumTaskIncome,
-
-    riderIncomePolicyVersion:
-      financials.riderIncomePolicyVersion,
-
-    riderMinimumIncomePolicyVersion:
-      financials.riderMinimumIncomePolicyVersion,
-
-    platformFee:
-      financials.platformFee,
-
-    platformIncome:
-      financials.platformIncome,
-  };
-}else if (isCustomSinglePointTask) {
-  distance = {
-    distanceMeters: 0,
-    durationSeconds: 0,
-    distanceKm: 0,
-    durationMinutes: 0,
-    // C117: Firestore rejects undefined route labels on single-site orders.
-    distanceText: '單點任務',
-    durationText: `${data.taskMinutes} 分鐘內`,
-  };
-
-  price = calculateSinglePointCustomTaskPrice({
-    speedType: data.speedType,
-    upstairsFee: data.upstairsFee,
-  });
-}else {
-  const orderRouteStops = Array.isArray(data.deliveryStops) && data.deliveryStops.length > 1
-    ? data.deliveryStops
-    : [{ dropoffAddress:data.dropoffAddress }];
-  distance = await calculateCustomerRouteThroughStops(data.pickupAddress, orderRouteStops);
-
-  if(!distance || !Number.isFinite(Number(distance.distanceMeters)) || Number(distance.distanceMeters) < 0){
-    return res.status(400).json({
-      success: false,
-      error: '地址無法計算距離，請確認取件與送達地址是否完整'
-    });
-  }
-
-  const quickServiceType =
-    getQuickServicePricingType({
-      serviceKey: data.serviceKey,
-      serviceGroup: data.serviceGroup,
-      serviceType: data.serviceType,
-    });
-
-  if (quickServiceType) {
-    // 只有「幫我取 / 幫代買」走專用即時配送計價。
-    price = calculateQuickServicePrice({
-      distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
-      speedType: data.speedType,
-      upstairsFee: data.upstairsFee,
-      serviceType: quickServiceType,
-    });
-
-  } else {
-    // 幫我送、全能跑腿、急件專送與其他一般路線任務統一走 Route Pricing V3。
-    price = calculatePrice({
-      distanceMeters: distance.routeSegments?.[0]?.distanceMeters ?? distance.distanceMeters,
-      durationSeconds: distance.routeSegments?.[0]?.durationSeconds ?? distance.durationSeconds,
-      speedType: data.speedType,
-      upstairsFee: data.upstairsFee,
-    });
-  }
-}    
     const id = generateOrderId();
 
     const detectedAdvancePayment = getDetectedAdvancePaymentAmountFromOrderInput(data);
@@ -39650,6 +39541,9 @@ app.post('/api/orders', requireCustomerAuth, requireCustomerIdentity, async (req
       });
     }
 
+    if (isScheme3(lockedPrice) !== SCHEME3_ENABLED || (isScheme3(lockedPrice) && (lockedQuote.checkoutContract !== CUSTOMER_CHECKOUT_RC4_CONTRACT || req.body.pricingPolicy !== SCHEME3_POLICY))) {
+      return res.status(409).json({success:false,code:'PRICING_QUOTE_CHANGED',error:'費率版本已更新，請重新估價並確認。'});
+    }
     if (Number(lockedPrice.secondStopDistanceMeters || 0) > 30000) {
       return res.status(409).json({success:false,code:'SECOND_STOP_DISTANCE_OVER_LIMIT',error:'第二送達點超過 30 公里，請重新估價。'});
     }
@@ -40034,6 +39928,7 @@ const customerPayableTotal = serviceSubtotal + advancePayment;
   // 這裡仍然完全使用你現在的 calculatePrice /
   // calculateFinancialSplit。
   ...price,
+  ...(isScheme3(price)?{scheme3ApprovedCap:customerPayableTotal,scheme3EstimatedPayableTotal:customerPayableTotal,initialEstimatedTotal:customerPayableTotal,scheme3StartedAtMs:0,scheme3WaitingExcludedMs:0,scheme3PriorDropoffWaitingFee:0}:{}),
 
   // ...price 裡面的 total 是服務費小計。
   // 客人實際應付總額必須在這裡覆蓋回來。
@@ -42409,6 +42304,92 @@ app.post(
 // ===== 騎士更新任務狀態 API =====
 // 4. 更新任務狀態：手機登入正式版
 // 支援 phone / riderId，並保留 lineUserId 相容
+// Scheme 3 settlement is frozen after proof/report, before collection.
+// These fields cover every amount/timing source; unrelated GPS/status-refresh writes do not invalidate.
+function scheme3SettlementFingerprint(order) {
+  const keys=['status','riderId','riderDocId','currentDeliveryStopIndex','scheme3StartedAtMs','scheme3WaitingExcludedMs','scheme3PriorDropoffWaitingFee','pickupWaitingStartedAtMs','pickupWaitingEndedAtMs','pickupWaitingFee','dropoffWaitingStartedAtMs','dropoffWaitingEndedAtMs','dropoffWaitingFee','scheme3BaseDeliveryFee','scheme3BaseServiceFee','scheme3Mode','scheme3ApprovedCap','deliveryFee','serviceFee','driveBaseFare','riderBaseIncome','riderMinimumTaskIncome','speedFee','upstairsFee','itemSizeFee','overweightFee','nightFee','weatherFee','dynamicPricingFee','dynamicFee','crossZoneFee','multiStopFee','multiStopPricingVersion','returnTripFee','specialTaskFee','cancellationCompensation','advancePayment','advanceAmount','actualAdvancePayment','paymentMethod','uCoinDiscountTwd','stackTransferSubsidy','cancellationHandoverRevision','postPickupCancellationRequested'];
+  return crypto.createHash('sha256').update(JSON.stringify(keys.map(k=>order[k]??null))).digest('hex');
+}
+function scheme3ReadyForSettlement(order) {
+  const status=String(order.status||'');
+  const single=order.scheme3Mode==='queue'||(order.scheme3Mode==='custom'&&order.singlePointTask===true);
+  const stops=Array.isArray(order.deliveryStops)?order.deliveryStops:[];
+  const index=Number(order.currentDeliveryStopIndex||0);
+  return (single?status==='picked_up':status==='arrived_dropoff')&&index>=Math.max(0,stops.length-1)&&hasArrivalPhotoProof(order,single?'pickup':'dropoff',single?0:index)&&getTaskExecutionCompletionState(order).ready&&!lifecycleHandoverBlocked(order)&&isCashPaymentOrder(order)&&Number(order.scheme3StartedAtMs)>0;
+}
+function scheme3PublicSettlement(order) {
+  const st=order.scheme3Settlement;
+  if(!isScheme3(order))return {required:false};
+  if(!st||st.fingerprint!==scheme3SettlementFingerprint(order))return {required:true,state:'not_ready'};
+  return {required:true,state:st.state,id:st.id,amount:st.amount,cap:order.scheme3ApprovedCap,minutes:st.minutes,timeFee:st.timeFee,estimatedTotal:order.scheme3EstimatedPayableTotal};
+}
+function scheme3AuthorizedCompletion(order,body) {
+  const st=order.scheme3Settlement;
+  if(!isScheme3(order)||!st||st.state!=='authorized'||st.fingerprint!==scheme3SettlementFingerprint(order)||body?.scheme3SettlementId!==st.id||body?.scheme3CashCollected!==true)throw new Error('SCHEME3_SETTLEMENT_REQUIRED');
+  return st;
+}
+function scheme3SettlementError(message,statusCode=409) {const e=new Error(message);e.statusCode=statusCode;return e;}
+app.post('/api/rider/scheme3-settlement-preview',riderAuthMiddleware,async(req,res)=>{
+  try{
+    const id=String(req.body?.orderId||'').trim().toUpperCase();
+    if(!/^[A-Z0-9_-]{1,80}$/.test(id))throw scheme3SettlementError('無效訂單編號',400);
+    const rr=await resolveScheduleRiderForRequest(req,req.body||{});
+    if(!rr.ok)throw scheme3SettlementError('騎士身分無效',403);
+    const identity=buildRiderApiIdentity(rr.riderDoc,rr.rider||{},req.riderAuth?.riderDocId?{}:req.body||{});
+    const ref=db.collection('orders').doc(id);
+    const payload=await db.runTransaction(async tx=>{
+      const [doc,riderDoc]=await Promise.all([tx.get(ref),tx.get(db.collection(RIDER_V2_COLLECTIONS.riders).doc(rr.riderDoc.id))]);
+      if(!doc.exists)throw scheme3SettlementError('找不到任務',404);
+      const order=doc.data();
+      if(!isOrderBelongsToRider(order,identity))throw scheme3SettlementError('非本人任務',403);
+      if(!isScheme3(order))return {required:false};
+      if(!req.riderAuth?.riderDocId)throw scheme3SettlementError('正式結案需有效小U登入憑證，請重新登入。',401);
+      if(!riderDoc.exists||smartStackSafeOrderId(riderDoc.data().currentOrderId)!==id||!scheme3ReadyForSettlement(order))throw scheme3SettlementError('任務狀態或完成回報尚未就緒');
+      const fingerprint=scheme3SettlementFingerprint(order);
+      if(order.scheme3Settlement?.fingerprint===fingerprint)return scheme3PublicSettlement(order);
+      const now=Number(order.scheme3ExecutionEndedAtMs)||Date.now(), single=order.scheme3Mode==='queue'||(order.scheme3Mode==='custom'&&order.singlePointTask===true);
+      const waiting=single?{}:buildWaitingStageFinalization(order,'dropoff',now);
+      const excluded=scheme3Money(waiting.scheme3WaitingExcludedMs??order.scheme3WaitingExcludedMs);
+      const minutes=Math.ceil(Math.max(0,now-Number(order.scheme3StartedAtMs)-excluded)/60000);
+      const final=scheme3ApplyTime({...order,...waiting},minutes,'actual');
+      const patch={...waiting};
+      copyOrderFinancialFields(patch,final);
+      applyUCoinDiscountFields(patch,order);
+      const amount=scheme3Money(patch.customerPayableTotal);
+      const settlement={id:crypto.randomBytes(16).toString('hex'),fingerprint,amount,minutes,timeFee:final.scheme3TimeFee,endedAtMs:now,state:amount<=Number(order.scheme3ApprovedCap)?'authorized':'pending_customer',financials:patch};
+      tx.update(ref,{scheme3Settlement:settlement,scheme3ExecutionEndedAtMs:now});
+      return scheme3PublicSettlement({...order,scheme3Settlement:settlement});
+    });
+    res.setHeader('Cache-Control','no-store');return res.json({success:true,...payload});
+  }catch(e){return res.status(e.statusCode||503).json({success:false,error:e.statusCode?e.message:'無法取得結案金額，請重新確認。'});}
+});
+app.get('/api/customer/orders/:orderId/scheme3-settlement',requireCustomerAuth,async(req,res)=>{
+  try{
+    const id=String(req.params.orderId||'').toUpperCase();
+    if(!/^[A-Z0-9_-]{1,80}$/.test(id))throw scheme3SettlementError('無效訂單編號',400);
+    const doc=await db.collection('orders').doc(id).get();
+    if(!doc.exists||!isSameCustomerUserId(doc.data(),req.customerAuth.customerId))throw scheme3SettlementError('找不到本人訂單',404);
+    res.setHeader('Cache-Control','no-store');return res.json({success:true,...scheme3PublicSettlement(doc.data())});
+  }catch(e){return res.status(e.statusCode||503).json({success:false,error:e.statusCode?e.message:'無法查詢結案金額'});}
+});
+app.post('/api/customer/orders/:orderId/scheme3-settlement',requireCustomerAuth,async(req,res)=>{
+  try{
+    const id=String(req.params.orderId||'').toUpperCase();
+    if(!/^[A-Z0-9_-]{1,80}$/.test(id))throw scheme3SettlementError('無效訂單編號',400);
+    const ref=db.collection('orders').doc(id);
+    const payload=await db.runTransaction(async tx=>{
+      await assertCustomerWriteSession(tx,req.customerAuth);
+      const doc=await tx.get(ref);
+      if(!doc.exists||!isSameCustomerUserId(doc.data(),req.customerAuth.customerId))throw scheme3SettlementError('找不到本人訂單',404);
+      const order=doc.data(), st=order.scheme3Settlement;
+      if(!isScheme3(order)||!scheme3ReadyForSettlement(order)||!st||st.fingerprint!==scheme3SettlementFingerprint(order)||req.body?.settlementId!==st.id||req.body?.amount!==st.amount||req.body?.approved!==true)throw scheme3SettlementError('金額或任務已變更，請重新查詢。');
+      const updated={...st,state:'authorized',approvedAtMs:Date.now()};
+      tx.update(ref,{scheme3Settlement:updated});
+      return scheme3PublicSettlement({...order,scheme3Settlement:updated});
+    });
+    res.setHeader('Cache-Control','no-store');return res.json({success:true,...payload});
+  }catch(e){return res.status(e.statusCode||503).json({success:false,error:e.statusCode?e.message:'無法確認結案金額'});}
+});
 app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOperationGate, async (req, res) => {
   try {
     const { orderId, status, lineUserId, phone, riderId } = req.body || {};
@@ -42716,6 +42697,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
           ),
 
           ...nextEtaPayload,
+          ...(isScheme3(order)?{scheme3PriorDropoffWaitingFee:scheme3Money(order.scheme3PriorDropoffWaitingFee)+scheme3Money(multiStopWaitingUpdate.dropoffWaitingFee),dropoffWaitingStartedAtMs:0,dropoffWaitingEndedAtMs:0,dropoffWaitingFee:0}:{}),
         };
 
         transaction.update(orderRef, updateData);
@@ -42801,6 +42783,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
 
       // 小U抵達取件／送達地時，後端立即開始可信任的等候計時。
       if (status === 'arrived_pickup') {
+        if(isScheme3(order)&&['send','pickup','buy'].includes(order.scheme3Mode))updateData.scheme3StartedAtMs=transitionNowMs;
         Object.assign(
           updateData,
           buildWaitingStageStartUpdate(
@@ -42812,6 +42795,7 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
       }
 
       if (status === 'picked_up') {
+        if(isScheme3(order)&&!Number(order.scheme3StartedAtMs))updateData.scheme3StartedAtMs=transitionNowMs;
         const waitingUpdate =
           buildWaitingStageFinalization(
             order,
@@ -42851,7 +42835,11 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
         );
       }
 
-      if (status === 'completed') {
+      if (status === 'completed' && isScheme3(order)) {
+        if(!req.riderAuth?.riderDocId)throw new Error('SCHEME3_RIDER_AUTH_REQUIRED');
+        const st=scheme3AuthorizedCompletion(order,req.body);
+        Object.assign(updateData,st.financials,{scheme3Settlement:{...st,state:'collected'},scheme3EndedAtMs:st.endedAtMs,actualPaidAmount:st.amount,finalCustomerTotal:st.amount,cashCollectAmount:st.amount,riderCollectAmount:st.amount});
+      } else if (status === 'completed') {
         const waitingUpdate =
           buildWaitingStageFinalization(
             order,
@@ -43327,6 +43315,8 @@ app.post('/api/rider/update-order-status', riderAuthMiddleware, lifecycleRiderOp
       });
     }
 
+    if(error.message==='SCHEME3_RIDER_AUTH_REQUIRED')return res.status(401).json({success:false,code:'SCHEME3_RIDER_AUTH_REQUIRED',message:'正式結案需有效小U登入憑證，請重新登入。'});
+    if(error.message==='SCHEME3_SETTLEMENT_REQUIRED')return res.status(409).json({success:false,code:'SCHEME3_SETTLEMENT_REQUIRED',message:'結案金額尚未確認或已變更，請重新取得正式金額。'});
     if(error.message==='RIDER_OPERATION_STOP_CHANGED')return res.status(409).json({success:false,code:'RIDER_OPERATION_STOP_CHANGED',message:'配送站序已更新，請重新同步目前任務。'});
     if(error.message==='CANCELLATION_HANDOVER_ACTIVE')return res.status(409).json({success:false,code:'CANCELLATION_HANDOVER_ACTIVE',message:'取消交接處理中，請依平台指示，勿執行正常送達。'});
     if (error.message === 'INVALID_TRANSITION') {
@@ -43430,6 +43420,7 @@ app.get('/api/orders/:orderId', requireCustomerAuth, async (req, res) => {
       order: {
         id:
           order.id,
+        ...(isScheme3(order)?{pricingPolicy:SCHEME3_POLICY,scheme3TimeState:order.scheme3TimeState,scheme3BilledMinutes:scheme3Money(order.scheme3BilledMinutes),scheme3TimeFee:scheme3Money(order.scheme3TimeFee),scheme3EstimatedPayableTotal:scheme3Money(order.scheme3EstimatedPayableTotal),scheme3SettlementState:order.scheme3Settlement?.state||'not_ready'}:{}),
 
         status:
           order.status,
@@ -47167,18 +47158,18 @@ function getFinanceFeeBreakdown(order = {}) {
   return {
     baseFee: firstFinanceMoney(order, ['baseFee', 'startFee', 'startingFee'], 0),
     distanceFee: firstFinanceMoney(order, ['distanceFee'], 0),
-    timeFee: firstFinanceMoney(order, ['timeFee'], 0),
+    timeFee: isScheme3(order)?scheme3Money(order.scheme3TimeFee):firstFinanceMoney(order, ['timeFee'], 0),
 
     crossZoneFee: firstFinanceMoney(order, ['crossZoneFee'], 0),
     multiStopFee: firstFinanceMoney(order, ['multiStopFee'], 0),
     returnTripFee: firstFinanceMoney(order, ['returnTripFee'], 0),
     specialTaskFee: firstFinanceMoney(order, ['specialTaskFee'], 0),
-    taskHandlingFee: firstFinanceMoney(order, ['taskHandlingFee'], 0),
+    taskHandlingFee: isScheme3(order)?0:firstFinanceMoney(order, ['taskHandlingFee'], 0),
 
     platformServiceFee: firstFinanceMoney(order, ['platformServiceFee', 'serviceFee'], 0),
 
     speedFee: firstFinanceMoney(order, ['speedFee', 'priorityFee'], 0),
-    waitingFee: firstFinanceMoney(order, ['waitingFee'], 0),
+    waitingFee: isScheme3(order)&&order.scheme3Mode==='queue'?Math.max(0,scheme3Money(order.waitingFee)-scheme3Money(order.scheme3TimeFee)):firstFinanceMoney(order, ['waitingFee'], 0),
     upstairsFee: firstFinanceMoney(order, ['upstairsFee'], 0),
     itemSizeFee: firstFinanceMoney(order, ['itemSizeFee'], 0),
     overweightFee: firstFinanceMoney(order, ['overweightFee'], 0),
@@ -47414,6 +47405,7 @@ function buildFinanceClosureSnapshot(order = {}) {
     paymentStatus,
     initialEstimatedTotal,
     finalCustomerTotal,
+    ...(isScheme3(order)?{pricingPolicy:SCHEME3_POLICY,scheme3TimeState:order.scheme3TimeState,scheme3BilledMinutes:scheme3Money(order.scheme3BilledMinutes),scheme3TimeFee:scheme3Money(order.scheme3TimeFee),scheme3SettlementState:order.scheme3Settlement?.state||'not_ready',scheme3PendingAmount:scheme3PublicSettlement(order).amount??null}:{}),
     actualPaidAmount,
     actualPaidAmountSource: ['actualPaidAmount','paidAmount','receivedAmount','customerPaidAmount','cashCollectedAmount','cashCollectAmount','cashGrossCollected','cancellationActualPaidAmount'].some(k=>strictFinanceAmount(order[k])!==null)?'recorded':(['paid','cash_collected'].includes(paymentStatus)?'status_inferred':'not_recorded'),
     riderAdvance,
@@ -47646,6 +47638,7 @@ async function atomicFinanceMutation(req,type,prepare){
     if(!latest.exists)throw financeMutationError('FINANCE_NOT_FOUND','找不到訂單。',404);
     const current={...latest.data(),id:latest.id};
     if(audit.exists){if(audit.data().operationFingerprint!==fingerprint)throw financeMutationError('FINANCE_OPERATION_CONFLICT','此操作識別碼已使用。');return buildFinanceClosureSnapshot(current);}
+    if(isScheme3(current)&&!['completed','done','cancelled','canceled'].includes(String(current.status||'').toLowerCase()))throw financeMutationError('SCHEME3_NOT_FINAL','實際費率任務尚未完成客戶確認／結案，禁止提前調整或對帳。');
     if(current.postPickupCancellationRequested===true)throw financeMutationError('CANCELLATION_FINANCE_SEPARATE','取件後取消費須獨立核銷，禁止一般財務調整／對帳。');
     const before=buildFinanceClosureSnapshot(current);
     if(req.body?.expectedUpdatedAtMs!==undefined&&req.body.expectedUpdatedAtMs!==before.updatedAtMs)throw financeMutationError('FINANCE_STATE_CHANGED','財務資料已變更，請重新開啟明細。');
@@ -47664,6 +47657,7 @@ app.post('/api/admin/finance-orders/:orderId/adjust',async(req,res)=>{
     const field=String(req.body?.field||'').trim(),value=strictFinanceAmount(req.body?.value),reason=String(req.body?.reason||'').trim();
     if(!Object.prototype.hasOwnProperty.call(UBEE_FINANCE_ADJUSTABLE_FIELDS,field)||value===null||reason.length<2)throw financeMutationError('FINANCE_INPUT_INVALID','請輸入有效欄位、非負整數金額與調整原因。',400);
     const order=await atomicFinanceMutation(req,'amount_adjustment',(current,before,now,operator)=>{
+      if(isScheme3(current)&&field==='finalCustomerTotal'&&current.scheme3Settlement?.state==='collected'&&value>Number(current.scheme3Settlement.amount))throw financeMutationError('SCHEME3_APPROVAL_REQUIRED','不得將實收結案金額調高至超出客戶確認金額；請走客服爭議處理。');
       const update={financeLastAdjustmentReason:reason.slice(0,500),financeLastAdjustedBy:operator,financeAdjustmentCount:Math.max(0,Number(current.financeAdjustmentCount)||0)+1,financeReconciliationStatus:'needs_review'};
       UBEE_FINANCE_ADJUSTABLE_FIELDS[field].forEach(target=>{update[target]=value;});
       return {update,reason};
@@ -50238,6 +50232,7 @@ function sanitizeCustomerOrderForApi(order = {}) {
     serviceType: String(order.serviceType || 'UBee 跑腿任務'),
     serviceCategory: String(order.serviceCategory || ''),
     serviceMode: String(order.serviceMode || ''),
+    ...(isScheme3(order)?{pricingPolicy:SCHEME3_POLICY,scheme3TimeState:order.scheme3TimeState,scheme3BilledMinutes:scheme3Money(order.scheme3BilledMinutes),scheme3TimeFee:scheme3Money(order.scheme3TimeFee),scheme3EstimatedPayableTotal:scheme3Money(order.scheme3EstimatedPayableTotal),scheme3SettlementState:order.scheme3Settlement?.state||'not_ready'}:{}),
     speedType: String(order.speedType || order.speed || 'standard'),
     orderTimingType: String(order.orderTimingType || 'immediate'),
     scheduleGoal: String(order.scheduleGoal || ''),
