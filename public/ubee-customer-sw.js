@@ -1,9 +1,9 @@
-/* iUBee Customer V2.0.0 RC1 + Pricing Plan 3 RC1 (test candidate)
+/* iUBee Customer V2.0.0 RC2 + Pricing Plan 3 RC1 (test candidate)
  * Standalone customer worker. Compatible with /order.html and current backend push payloads.
  * No order/draft/API persistence, no rider cache or subscription operations, no forced reload.
  */
 'use strict';
-const CUSTOMER_RELEASE = '20261222-customer-v2-0-0-rc1-scheme3-rc1-test';
+const CUSTOMER_RELEASE = '20261222-customer-v2-0-0-rc2-scheme3-rc1-test';
 const CACHE_PREFIX = 'ubee-customer-sw-isolated-';
 const ICON_CACHE = `${CACHE_PREFIX}${CUSTOMER_RELEASE}-hf2-icons`;
 const ORDER_PATH = '/order.html';
