@@ -2,11 +2,11 @@
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
 <!-- V1.8.0 RC4-HF2 — Unified Native Task Actions & Terminal Display (candidate). Based on RC4-HF1; UI and terminal display only; API/Manifest/SW contracts unchanged. -->
-<meta name="iubee-customer-ui-release" content="20261222-customer-v2-0-0-rc1-ui-test">
+<meta name="iubee-customer-ui-release" content="20261222-customer-v2-0-0-rc2-ui-test">
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <!-- iUBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261222-customer-v2-0-0-rc1-scheme3-rc1-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261222-customer-v2-0-0-rc2-scheme3-rc1-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png?v=20261209-iubee-brand-v4" rel="icon" sizes="512x512" type="image/png"/>
@@ -17,7 +17,7 @@
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="light only" name="color-scheme"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>iUBee 跑腿｜V2.0.0 RC1 — Pricing Plan 3 RC1 (TEST)</title>
+<title>iUBee 跑腿｜V2.0.0 RC2 — Pricing Plan 3 RC1 (TEST)</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -6648,8 +6648,8 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('iUBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261222-customer-v2-0-0-rc1-scheme3-rc1-test';
-const UBEE_CUSTOMER_UI_RELEASE='20261222-customer-v2-0-0-rc1-ui-test';
+const UBEE_CUSTOMER_RELEASE='20261222-customer-v2-0-0-rc2-scheme3-rc1-test';
+const UBEE_CUSTOMER_UI_RELEASE='20261222-customer-v2-0-0-rc2-ui-test';
 function customerOptionalStorageGet(key){try{return localStorage.getItem(key);}catch(_){return null;}}
 function customerOptionalStorageSet(key,value){try{localStorage.setItem(key,value);return true;}catch(_){return false;}}
 function customerOptionalStorageRemove(key){try{localStorage.removeItem(key);return true;}catch(_){return false;}}
@@ -14951,25 +14951,19 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-native-field-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:9px}
 #productionOrderFlow .ubee-native-field-head .flow-label{margin:0!important;font-size:14px!important;font-weight:800!important}
 #productionOrderFlow .ubee-native-field-head small{color:var(--flow-muted);font-size:13px;font-weight:650}
-#productionOrderFlow .ubee-native-form-row{min-height:54px;display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:14px;padding:10px 13px;border-bottom:1px solid #eef0f1;color:#111}
-#productionOrderFlow .ubee-native-form-row:last-child{border-bottom:0}
+
+
 #productionOrderFlow .ubee-native-form-row>span:first-child,#productionOrderFlow .ubee-native-form-row>.flow-label{margin:0!important;color:#44494f;font-size:14px!important;font-weight:750!important;line-height:1.4}
-#productionOrderFlow .ubee-native-form-row.stack{display:block;padding:12px 13px}
-#productionOrderFlow .ubee-native-form-row.stack>span:first-child{display:block;margin-bottom:7px!important}
-#productionOrderFlow .ubee-native-form-row .flow-input,#productionOrderFlow .ubee-native-form-row .flow-select,#productionOrderFlow .ubee-native-form-row .flow-textarea{min-height:34px!important;width:100%;border:0!important;border-radius:0!important;background:transparent!important;padding:4px 0!important;color:#111;font-size:17px!important;font-weight:700!important;box-shadow:none!important}
-#productionOrderFlow .ubee-native-form-row .flow-input,#productionOrderFlow .ubee-native-form-row .flow-textarea{text-align:left!important}
-#productionOrderFlow .ubee-native-form-row .flow-select{text-align:right!important}
-#productionOrderFlow .flow-requirement-select .flow-select{text-align:left!important;min-width:0;min-height:44px!important}
+
+
 #productionOrderFlow .ubee-native-form-row.flow-requirement-check{grid-template-columns:minmax(0,1fr) 24px;min-height:54px}
 #productionOrderFlow .flow-requirement-check input[type="checkbox"]{width:24px!important;height:24px!important;min-width:24px;margin:0;padding:0;accent-color:#d9a900;justify-self:end}
-#productionOrderFlow .ubee-native-form-row.stack .flow-textarea{text-align:left;min-height:118px!important;padding:2px 0!important;line-height:1.65!important}
-#productionOrderFlow .ubee-native-form-row.stack .flow-textarea.compact{min-height:82px!important}
-#productionOrderFlow .ubee-native-form-row .flow-input:focus,#productionOrderFlow .ubee-native-form-row .flow-select:focus,#productionOrderFlow .ubee-native-form-row .flow-textarea:focus{outline:none!important}
+
 #productionOrderFlow .ubee-native-form-row:focus-within{scroll-margin-top:82px;scroll-margin-bottom:96px}
 #productionOrderFlow .ubee-native-form-help{display:block;margin-top:7px;color:var(--flow-muted);font-size:13px;font-weight:650;line-height:1.55}
 #productionOrderFlow .ubee-native-form-note{margin:8px 4px 0;color:#777d83;font-size:13px;font-weight:650;line-height:1.6}
 #productionOrderFlow .ubee-native-inline-control{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0;color:#6f747a;font-size:14px;font-weight:700}
-#productionOrderFlow .ubee-native-inline-control .flow-input{width:min(128px,55vw)!important;text-align:right!important}
+
 
 #productionOrderFlow .ubee-native-task-type-list{overflow:hidden;border:1px solid #eceeef;border-radius:14px;background:#fff}
 #productionOrderFlow .ubee-native-task-type-row{width:100%;min-height:60px;display:grid;grid-template-columns:minmax(0,1fr) 22px;align-items:center;gap:10px;padding:10px 12px;border:0;border-bottom:1px solid #eef0f1;background:#fff;color:#111;text-align:left}
@@ -15005,7 +14999,7 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-native-inline-panel.show{display:block}
 #productionOrderFlow .ubee-native-inline-panel .ubee-native-form-list{background:#fafafa}
 #productionOrderFlow .ubee-native-flow-actionbar{flex:0 0 auto;display:grid;grid-template-columns:106px minmax(0,1fr);gap:9px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));border-top:1px solid #e9ebed;background:#fff}
-#productionOrderFlow .ubee-native-flow-actionbar .flow-primary,#productionOrderFlow .ubee-native-flow-actionbar .flow-secondary{min-height:50px!important;margin:0!important;border-radius:14px!important;font-size:15px!important}
+
 
 #productionOrderFlow .ubee-native-checkout-scroll{padding-bottom:20px!important}
 #productionOrderFlow #flowPageConfirm .rc4-summary-list{margin:0 0 12px}
@@ -15033,9 +15027,9 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-native-checkout-action-price{min-width:0;padding-left:2px}
 #productionOrderFlow .ubee-native-checkout-action-price span{display:block;color:#777d83;font-size:13px;font-weight:700}
 #productionOrderFlow .ubee-native-checkout-action-price strong{display:block;margin-top:2px;color:#111;font-size:20px;font-weight:850;white-space:nowrap}
-#productionOrderFlow .ubee-native-checkout-actionbar .flow-primary{min-height:50px!important;margin:0!important;border-radius:14px!important;font-size:15px!important}
+
 @media (max-width:380px){
-  #productionOrderFlow .ubee-native-form-row{grid-template-columns:96px minmax(0,1fr);gap:10px;padding-left:11px;padding-right:11px}
+
   #productionOrderFlow .ubee-native-checkout-row{grid-template-columns:72px minmax(0,1fr) 16px;padding-left:11px;padding-right:11px}
   #productionOrderFlow .ubee-native-checkout-map{height:250px}
   #productionOrderFlow .ubee-native-flow-actionbar{grid-template-columns:94px minmax(0,1fr)}
@@ -15121,7 +15115,7 @@ body.ubee-buy-task-active .flow-buy-note-example{display:block;}
 #productionOrderFlow .ubee-order-life-progress>i.is-complete,#productionOrderFlow .ubee-order-life-progress>i.is-active{background:#f5c400}
 #productionOrderFlow .ubee-order-life-progress>i.is-active{transform:scaleY(1.08)}
 #productionOrderFlow .ubee-order-life-progress>i.is-active::after{content:"";position:absolute;inset:0 auto 0 -75%;width:70%;border-radius:inherit;background:linear-gradient(90deg,transparent,rgba(255,255,255,.92),transparent);animation:ubeeSegmentFlow 1.15s cubic-bezier(.4,0,.2,1) infinite}
-#productionOrderFlow .ubee-order-life-route{display:block;overflow:hidden;margin-top:10px;color:#666c72;font-size:13.5px;font-weight:650;line-height:1.45;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-order-life-route{display:block;margin-top:10px;color:#687383;font-size:14px;font-weight:650;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
 #productionOrderFlow .ubee-order-life-footer{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-top:11px;padding-top:10px;border-top:1px solid #eef0f1}
 #productionOrderFlow .ubee-order-life-time{display:block;color:#8a9096;font-size:12.5px;font-weight:700}
 #productionOrderFlow .ubee-order-life-amount{display:block;color:#111;font-size:19px;font-weight:850;white-space:nowrap}
@@ -15476,7 +15470,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 </button>
 </div>
 <button class="flow-text-link" id="flowClearDropoff2" type="button" hidden style="margin-top:8px">移除送達點 2</button>
-<div class="v2-location-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg><div><span id="v2LocationHint">可使用目前位置，或點選地址補充門牌、聯絡人與電話。</span><button id="v2UsePickupLocation" type="button">帶入目前位置</button></div></div>
+<div class="v2-location-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg><div><span id="v2LocationHint">點選地址可補充門牌、聯絡人與電話。</span></div></div>
 </section>
 <section class="v2-route-info" aria-live="polite"><h3>地址資訊</h3><div><span>配送距離<strong id="v2RouteDistance">待填地址</strong></span><span>預估行車時間<strong id="v2RouteDuration">待填地址</strong></span></div></section>
 <div class="flow-task-preview" id="flowTaskPreview" hidden><div class="flow-task-preview-text" id="flowTaskPreviewText"></div><button class="flow-text-link" id="flowEditTaskButton" type="button">修改</button></div>
@@ -15699,8 +15693,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-progress" data-progress="0"></div>
 <div class="flow-scroll">
 <div class="flow-card">
-<div class="flow-form-group"><label class="flow-label" for="flowDetailAddress">完整地址</label><input class="flow-input" id="flowDetailAddress" maxlength="240" readonly=""/><button type="button" class="flow-text-link" data-go="search">更換地址</button></div>
-<div class="flow-form-group"><label class="flow-label" for="flowDetailNote">門牌、樓層及補充說明</label><input class="flow-input" id="flowDetailNote" maxlength="160" placeholder="例如：12號3樓、店名、管理室或入口說明"/></div>
+<div class="flow-form-group"><label class="flow-label" for="flowDetailAddress">完整地址</label><textarea class="flow-textarea v2-address-display" id="flowDetailAddress" maxlength="240" rows="3" readonly aria-readonly="true"></textarea><button type="button" class="flow-text-link" data-go="search">更換地址</button></div>
+<div class="flow-form-group"><label class="flow-label" for="flowDetailNote">門牌、樓層及補充說明</label><textarea class="flow-textarea v2-address-note" id="flowDetailNote" maxlength="160" rows="3" placeholder="例如：12號3樓、店名、管理室或入口說明"></textarea></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailName" id="flowDetailNameLabel">聯絡人姓名 <span class="flow-required">＊</span></label><input class="flow-input" id="flowDetailName" maxlength="60" placeholder="取件聯絡人或收件人"/></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailPhone" id="flowDetailPhoneLabel">聯絡電話 <span class="flow-required">＊</span></label><input class="flow-input" id="flowDetailPhone" inputmode="tel" maxlength="20" placeholder="09xxxxxxxx"/><div class="flow-detail-actions"><button class="flow-small-btn" id="flowUseProfileName" type="button">帶入本人姓名</button><button class="flow-small-btn" id="flowUseOtherPhone" type="button">使用另一端電話</button></div></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailLabel">常用地址名稱</label><input class="flow-input" id="flowDetailLabel" maxlength="40" placeholder="例如：家、公司、店家"/></div>
@@ -15956,28 +15950,12 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       if(generation!==v2LocationGeneration)return;
       const p=v2FreshLocation();
       if(p&&v2AddressOpen()&&v2PickupPrefillAllowed&&!state.pickup)v2ApplyPickup(p);
-      else if(v2AddressOpen()&&!state.pickup)$('v2LocationHint').textContent='未取得完整地址，請重新定位或點選取件地點。';
+      else if(v2AddressOpen()&&!state.pickup)$('v2LocationHint').textContent='未取得完整地址，請點選取件地點搜尋地址或使用目前位置。';
     }).catch(()=>{}).finally(()=>{v2LocationRequest=null;});
   }
   window.addEventListener('iubee:v2-location-resolved',()=>{
     const p=v2FreshLocation();if(p&&v2AddressOpen()&&state.userSelectedService&&v2PickupPrefillAllowed&&!state.pickup)v2ApplyPickup(p);
   });
-  async function v2UsePickup(){
-    const btn=$('v2UsePickupLocation');if(btn.disabled)return;
-    if(!customerAutoLocationEnabled()){openAddress('pickup');return;}
-    if(state.pickup){
-      const ask=window.showUBeeCustomerNativeConfirm;
-      if(typeof ask!=='function'||!await ask('更換目前位置','將以最新定位更換起點，原門牌與聯絡資訊不會沿用。',{confirmText:'重新定位',cancelText:'取消'}))return;
-    }
-    const service=state.service,previous=state.pickup,gen=++v2LocationGeneration;
-    v2PickupPrefillAllowed=false;btn.disabled=true;btn.textContent='定位中…';
-    try{
-      await refreshCustomerCurrentLocation();
-      if(gen!==v2LocationGeneration||!v2AddressOpen()||state.service!==service||state.pickup!==previous)return;
-      const point=v2FreshLocation();if(point)v2ApplyPickup(point);
-      else status('flowHomeStatus','無法取得完整地址，請點選地點手動選擇。',true);
-    }finally{btn.disabled=false;btn.textContent='帶入目前位置';}
-  }
   function v2SwapAddresses(){
     if(!v2AddressOpen()||state.service==='queue'||(state.service==='helper'&&state.singlePointTask))return;
     ++v2LocationGeneration;v2PickupPrefillAllowed=false;
@@ -16246,7 +16224,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const categories=selected.categories?.length?selected.categories:['其他'];
     if(!categories.includes(state.serviceCategory))state.serviceCategory=categories[0];
     const paint=(id,items,current)=>{
-      $(id).innerHTML=`<select class="flow-select v2-classification-select" aria-labelledby="${id==='flowTypeChoices'?'flowTypeLabel':'flowCategoryLabel'}">${items.map((item,index)=>`<option value="${index}"${index===current?' selected':''}>${escapeHtml(customerTaskCategoryDisplay(item))}</option>`).join('')}</select>`;
+      $(id).innerHTML=`<select class="flow-select v2-classification-select" id="${id==='flowTypeChoices'?'flowTaskTypeSelect':'flowTaskCategorySelect'}" aria-labelledby="${id==='flowTypeChoices'?'flowTypeLabel':'flowCategoryLabel'}">${items.map((item,index)=>`<option value="${index}"${index===current?' selected':''}>${escapeHtml(customerTaskCategoryDisplay(item))}</option>`).join('')}</select>`;
     };
     paint('flowTypeChoices',list.map(item=>item.title),state.serviceTypeIndex);
     paint('flowCategoryChoices',categories,categories.indexOf(state.serviceCategory));
@@ -16255,7 +16233,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowSelectedServiceLabel').textContent=`${serviceLabels[state.service]}${selected.title!==serviceLabels[state.service]?'・'+selected.title:''}${categories.length===1?'｜'+customerTaskCategoryDisplay(categories[0]):''}`;
     if(!state.taskName)state.taskName=selected.title||serviceLabels[state.service];
     
-    if(focusKind){const host=$(focusKind==='type'?'flowTypeChoices':'flowCategoryChoices');host.querySelector('select')?.focus({preventScroll:true});}
+    if(focusKind){const host=$(focusKind==='type'?'flowTypeChoices':'flowCategoryChoices');requestAnimationFrame(()=>{if(state.page!=='task'||host.closest('[hidden]'))return;const trigger=host.querySelector('.ubee-native-picker-trigger');if(trigger)trigger.focus({preventScroll:true});else host.querySelector('select:not(.ubee-native-picker-source)')?.focus({preventScroll:true});});}
     return selected;
   }
   function chooseTaskClassification(kind,index){
@@ -16302,7 +16280,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   function renderServiceExtras(){
     const x=normalizeServiceExtras(state.serviceExtras),host=$('flowServiceExtras');state.serviceExtras=x;
     const input=(key,label,max,multi=false)=>`<label class="ubee-native-form-row${multi?' stack':''}"><span>${escapeHtml(label)}</span>${multi?`<textarea class="flow-textarea ubee-native-textarea compact" data-service-extra="${key}" maxlength="${max}">${escapeHtml(key==='checklist'?x.checklist.join('\n'):x[key])}</textarea>`:`<input class="flow-input" data-service-extra="${key}" maxlength="${max}" value="${escapeHtml(x[key])}">`}</label>`;
-    const select=(key,label,options)=>`<label class="ubee-native-form-row stack flow-requirement-select"><span>${label}</span><select class="flow-select" data-service-extra="${key}">${options.map(([v,t])=>`<option value="${v}"${x[key]===v?' selected':''}>${t}</option>`).join('')}</select></label>`;
+    const select=(key,label,options)=>`<label class="ubee-native-form-row stack flow-requirement-select"><span>${label}</span><select class="flow-select" id="flowExtra-${key}" data-service-extra="${key}">${options.map(([v,t])=>`<option value="${v}"${x[key]===v?' selected':''}>${t}</option>`).join('')}</select></label>`;
     const check=(key,label)=>`<label class="ubee-native-form-row flow-requirement-check"><span>${label}</span><input type="checkbox" data-service-extra="${key}"${x[key]?' checked':''}></label>`;
     const proof=select('reportMode','完成回報（選填）',[['none','只要原有到場照片'],['text','文字'],['photo','照片'],['photo_text','照片＋文字']]);
     const handoff=select('handoffMode','交接確認（選填）',[['none','不需要'],['deliver','需要小U確認交付']]);
@@ -16451,7 +16429,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const dropoff2Button=$('flowDropoff2Button');
     if(dropoff2Button){dropoff2Button.hidden=!multiStopAvailable;dropoff2Button.classList.toggle('v2-second-filled',!!d2);}
     $('v2SwapAddresses').hidden=!multiStopAvailable;
-    $('v2LocationHint').textContent=p?._autoGps?'已帶入目前位置。點選地址可補充門牌、聯絡人與電話。':'可使用目前位置，或點選地址補充門牌、聯絡人與電話。';
+    $('v2LocationHint').textContent=p?._autoGps?'已帶入目前位置。點選地址可補充門牌、聯絡人與電話。':'點選地址可補充門牌、聯絡人與電話。';
     v2RoutePreview();
     if($('flowDropoff2Text'))$('flowDropoff2Text').textContent=d2?.address||(state.service==='drive'?'＋ 新增第二停靠點':'＋ 新增第二送達點');
     if($('flowDropoff2Meta'))$('flowDropoff2Meta').textContent=d2?(d2.addressDetail||'點選修改第二站資訊'):'';
@@ -18001,7 +17979,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
     }));
     $('v2SwapAddresses').addEventListener('click',v2SwapAddresses);
-    $('v2UsePickupLocation').addEventListener('click',()=>void v2UsePickup());
     root.querySelectorAll('[data-v2-notify]').forEach(btn=>btn.addEventListener('click',()=>{if(state.submitting||submitAuthInProgress)return;if(state.page==='task')collectTask();if(state.page==='options')captureQuickTiming();syncLegacy(true);scheduleQuickDraft();window.UBeePrimaryNavigation?.open('notify',{source:'v2-header'});}));
     $('flowPickupButton').addEventListener('click',()=>openAddress('pickup'));$('flowDropoffButton').addEventListener('click',()=>openAddress('dropoff'));$('flowDropoff2Button')?.addEventListener('click',()=>openAddress('dropoff2'));$('flowClearDropoff2')?.addEventListener('click',()=>{state.dropoff2=null;syncLegacy();updateHome();try{if(typeof invalidateRoute==='function')invalidateRoute();if(typeof invalidateQuote==='function')invalidateQuote();}catch(_){ }});
     $('flowHomeNext').addEventListener('click',()=>{
@@ -19589,7 +19566,7 @@ html,body{
 #flowPageNotifications .ubee-notify-icon svg{width:23px;height:23px;}
 #flowPageNotifications .ubee-notify-copy{display:flex;flex-direction:column;gap:5px;min-width:0;}
 #flowPageNotifications .ubee-notify-copy strong{font-size:16px;font-weight:800;line-height:1.45;overflow-wrap:anywhere;}
-#flowPageNotifications .ubee-notify-message{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;color:#5b6065;font-size:14px;font-weight:500;line-height:1.55;}
+#flowPageNotifications .ubee-notify-message{display:block;white-space:pre-wrap;overflow-wrap:anywhere;color:#687383;font-size:14px;font-weight:500;line-height:1.55;}
 #flowPageNotifications .ubee-notify-meta{font-size:12px;color:#70757b;line-height:1.5;overflow-wrap:anywhere;}
 #flowPageNotifications .ubee-notify-dot{width:7px;height:7px;border-radius:50%;margin-top:7px;}
 #flowPageNotifications .is-unread .ubee-notify-dot{background:#e4ad00;}
@@ -20869,57 +20846,6 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
 /* ---------- 地址 ---------- */
 
 
-
-
-
-#productionOrderFlow #flowPageHome .flow-route-card{
-  border:1px solid #e4e6e8!important;
-  border-radius:20px!important;
-  background:#fff!important;
-  box-shadow:0 5px 18px rgba(17,24,39,.045)!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-route-card::before{
-  left:25px!important;
-  top:36px!important;
-  bottom:36px!important;
-  background:#e1e3e5!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-address-button{
-  min-height:68px!important;
-  padding:11px 12px!important;
-  grid-template-columns:22px minmax(0,1fr) auto!important;
-  gap:9px!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-address-dot{
-  width:10px!important;
-  height:10px!important;
-  margin-left:4px!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-address-text small{
-  margin-bottom:2px!important;
-  font-size:13px!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-address-text strong{
-  font-size:15px!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-address-text em{
-  margin-top:2px!important;
-  font-size:13px!important;
-}
-
-#productionOrderFlow #flowPageHome .flow-home-next{
-  min-height:50px!important;
-  margin-top:10px!important;
-  border-radius:16px!important;
-  box-shadow:0 4px 12px rgba(169,132,0,.10)!important;
-}
-
 /* ---------- 舊教育區相容樣式（V10 首頁已無對應 DOM） ---------- */
 
 #productionOrderFlow #flowPageHome .flow-home-discovery{
@@ -21522,17 +21448,13 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
 }
 .ubee-native-picker-trigger:active{background:#f7f8f9;transform:scale(.995)}
 .ubee-native-picker-trigger:disabled{opacity:.46;cursor:default;transform:none}
-.ubee-native-picker-trigger-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px;font-weight:760;color:#202327}
+.ubee-native-picker-trigger-value{flex:1;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere;word-break:normal;line-height:1.45;font-size:16px;font-weight:700;color:#172333;text-align:left}
 .ubee-native-picker-trigger.is-placeholder .ubee-native-picker-trigger-value{color:#8a9096;font-weight:650}
 .ubee-native-picker-trigger-chevron{flex:0 0 auto;color:#9aa0a6;font-size:22px;line-height:1;transform:rotate(90deg)}
 .uca-field>.ubee-native-picker-trigger{margin-top:0;min-height:54px;border-color:#dfe2e6;background:#fff}
 .input-wrap>.ubee-native-picker-trigger{flex:1;min-width:0;min-height:50px;border:0;border-radius:0;background:transparent;padding:0 10px}
 .input-wrap>.ubee-native-picker-trigger:active{background:rgba(0,0,0,.025)}
-#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger{
-  min-height:38px;border:0;border-radius:0;background:transparent;padding:2px 0;justify-content:flex-end;
-}
-#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger .ubee-native-picker-trigger-value{text-align:right;font-size:17px;font-weight:700}
-#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger:active{background:transparent;opacity:.62}
+
 #productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger-chevron{font-size:20px}
 .ubee-native-picker-overlay{
   position:fixed;inset:0;z-index:2147483000;display:flex;align-items:flex-end;justify-content:center;
@@ -21548,7 +21470,7 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
 }
 .ubee-native-picker-overlay.is-open .ubee-native-picker-sheet{transform:none}
 .ubee-native-picker-head{min-height:58px;padding:8px 12px 8px 18px;border-bottom:1px solid #eceef0;display:grid;grid-template-columns:44px 1fr 44px;align-items:center}
-.ubee-native-picker-head strong{text-align:center;font-size:17px;font-weight:850;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ubee-native-picker-head strong{text-align:center;font-size:17px;font-weight:850;min-width:0;line-height:1.4;white-space:normal;overflow-wrap:anywhere}
 .ubee-native-picker-close{width:42px;height:42px;border:0;border-radius:50%;background:#f3f4f6;color:#3f444a;font-size:22px;display:flex;align-items:center;justify-content:center}
 .ubee-native-picker-list{overflow:auto;-webkit-overflow-scrolling:touch;padding:8px 12px 14px;overscroll-behavior:contain}
 .ubee-native-picker-option{width:100%;min-height:58px;padding:10px 12px;border:0;border-bottom:1px solid #eef0f2;background:#fff;color:#202327;display:grid;grid-template-columns:minmax(0,1fr) 26px;align-items:center;gap:12px;text-align:left;font-size:16px;font-weight:720}
@@ -21571,6 +21493,13 @@ body.ubee-native-picker-open{overflow:hidden!important;touch-action:none}
     taskInvoice:'發票需求',
     proofRequired:'完成證明',
     scheduleGoal:'預約方式',
+    flowTaskTypeSelect:'服務類型',
+    flowTaskCategorySelect:'品項分類',
+    flowItemSize:'物品大小',
+    flowUpstairs:'搬上樓需求',
+    'flowExtra-reportMode':'完成回報',
+    'flowExtra-handoffMode':'交接確認',
+    'flowExtra-pickupPaid':'店家付款狀態',
     flowDriveTransmission:'排檔方式',
     flowScheduleGoal:'預約目標',
     ubeeMyFeedbackType:'意見類型'
@@ -21591,6 +21520,7 @@ body.ubee-native-picker-open{overflow:hidden!important;touch-action:none}
     const trigger=triggerFor(select);if(!trigger)return;
     const text=optionText(select)||'請選擇';
     trigger.querySelector('.ubee-native-picker-trigger-value').textContent=text;
+    trigger.setAttribute('aria-label',`${configs[select.id]||'選擇'}：${text}`);
     trigger.classList.toggle('is-placeholder',isPlaceholder(select));
     trigger.disabled=select.disabled===true;
     trigger.setAttribute('aria-disabled',trigger.disabled?'true':'false');
@@ -21722,12 +21652,6 @@ body:not(.flow-active) .app select,
 /* 首頁：保留服務、地址、運力與任務狀態，移除教學式副文案。 */
 
 /* Native 下單流程：標題後不再疊一行教學文字。 */
-#productionOrderFlow .flow-subtitle,
-#productionOrderFlow .ubee-native-form-section-caption,
-#productionOrderFlow .ubee-native-field-head > small,
-#productionOrderFlow .ubee-native-form-help,
-#productionOrderFlow .ubee-native-task-type-copy > small,
-#productionOrderFlow .ubee-native-selection-copy > small,
 #productionOrderFlow .review-section-edit-hint,
 #productionOrderFlow .customer-tracking-health-desc {
   display:none !important;
@@ -21745,35 +21669,17 @@ body:not(.flow-active) .app select,
 }
 
 /* 舊相容畫面仍可能被特定流程叫出，統一去除純教學型副文案。 */
-.subtext,
-.service-city-subtitle,
-.nearby-sub,
-.step4-page-sub,
-.review-section-edit-hint,
-.speed-desc,
-.ubee-timing-note,
 
 
 /* 小字移除後同步收緊空間，避免留下 Web 表單式空白。 */
-#productionOrderFlow .ubee-native-form-section-title {
-  margin-bottom:8px !important;
-}
+
 #productionOrderFlow .ubee-native-field-head {
   margin-bottom:7px !important;
 }
 #productionOrderFlow .ubee-native-task-type-row {
   min-height:52px !important;
 }
-#productionOrderFlow .ubee-native-selection-row {
-  min-height:54px !important;
-  padding-top:10px !important;
-  padding-bottom:10px !important;
-}
-#productionOrderFlow .flow-location-action {
-  min-height:48px !important;
-  padding-top:9px !important;
-  padding-bottom:9px !important;
-}
+
 #productionOrderFlow .ubee-my-menu-item {
   min-height:54px !important;
 }
@@ -22110,9 +22016,9 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 </style>
 <section id="ubeeOrderTransitionRC4" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="ubeeOrderTransitionTitleRC4" aria-describedby="ubeeOrderTransitionTextRC4">
 <div class="rc4-spinner" aria-hidden="true"></div><div role="status" aria-live="polite" aria-atomic="true"><h2 id="ubeeOrderTransitionTitleRC4">正在建立任務…</h2><p id="ubeeOrderTransitionTextRC4">請勿重複下單</p></div></section>
-<style id="iubee-customer-v2-prototype-ui">
-/* V2.0 approved iUBee prototype: yellow/white/gray, no visual map. */
-#productionOrderFlow{--v2-ink:#172333;--v2-yellow:#ffce36;--v2-bg:#f4f6f8;--v2-border:#e6e9ee;--v2-muted:#687383;color:var(--v2-ink)}
+<style id="iubee-customer-v2-rc2-ui">
+/* V2.0 RC2 — One UI owner for the approved V2 design. No visible maps. */
+#productionOrderFlow{--v2-ink:#172333;--v2-yellow:#ffce36;--v2-bg:#f4f6f8;--v2-border:#e6e9ee;--v2-muted:#687383;--v2-radius:18px;--v2-field:12px;--v2-pad:16px;--v2-gap:14px;color:var(--v2-ink)}
 #productionOrderFlow .flow-shell,#productionOrderFlow .flow-page,#productionOrderFlow .flow-scroll{background:var(--v2-bg)!important}
 #productionOrderFlow .flow-header{background:#fff!important;border-bottom:1px solid var(--v2-border)!important;min-height:58px!important;gap:12px!important}
 #productionOrderFlow .flow-header .flow-title{font-size:18px!important;font-weight:900!important;color:var(--v2-ink)!important}
@@ -22145,7 +22051,7 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 #productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:7px!important;background:#f4f6f8!important;border:1px solid transparent!important;border-radius:13px!important;min-height:114px!important;width:100%!important;padding:12px 2px!important;color:var(--v2-ink)!important;box-shadow:none!important;margin:0!important}
 #productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab::after,#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab::before{content:none!important}
 #productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab svg{width:29px!important;height:29px!important;color:#89681c!important;display:block!important}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{font-size:15px!important;font-weight:900!important;color:var(--v2-ink)!important;white-space:nowrap}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{font-size:15px!important;font-weight:900!important;color:var(--v2-ink)!important;white-space:normal;overflow-wrap:anywhere;line-height:1.4;text-align:center}
 #productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab small{font-size:11px;color:var(--v2-muted);line-height:1.3;white-space:normal}
 #productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab:active{border-color:#e0be47!important;background:#fff6d8!important}
 #productionOrderFlow .v2-estimate{display:flex;align-items:center;text-decoration:none;color:var(--v2-ink);gap:14px;min-height:76px}
@@ -22163,27 +22069,29 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 #productionOrderFlow .v2-page-heading h1{font-size:25px;font-weight:950;line-height:1.3;margin:0 0 6px}
 #productionOrderFlow .v2-page-heading p{font-size:14px;line-height:1.5;margin:0;color:var(--v2-muted)}
 #productionOrderFlow .v2-change-service{border:0;background:transparent;color:#89681c;font-weight:800;padding:8px 0;cursor:pointer}
-#productionOrderFlow #flowPageHome .flow-route-card{position:relative;display:block!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important}
+#productionOrderFlow #flowPageHome .flow-route-card{position:relative;display:grid!important;grid-template-columns:minmax(0,1fr) 48px;column-gap:9px;align-items:stretch;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important;overflow:visible!important}
 #productionOrderFlow #flowPageHome .flow-route-card::before{content:none!important}
 #productionOrderFlow #flowPageHome .flow-address-button{width:100%;min-height:88px!important;display:grid;grid-template-columns:12px minmax(0,1fr) 12px!important;align-items:center;gap:11px!important;padding:13px 0!important;margin:0!important;text-align:left;background:transparent!important;border:0!important;border-bottom:1px solid var(--v2-border)!important;border-radius:0!important;box-shadow:none!important}
 #productionOrderFlow #flowPageHome .flow-address-button[hidden],#productionOrderFlow #flowPageHome .v2-swap[hidden]{display:none!important}
-#productionOrderFlow #flowPageHome #flowPickupButton,#productionOrderFlow #flowPageHome #flowDropoffButton{width:calc(100% - 52px)}
+#productionOrderFlow #flowPageHome #flowPickupButton{grid-column:1;grid-row:1;width:100%!important}
+#productionOrderFlow #flowPageHome #flowDropoffButton{grid-column:1;grid-row:2;width:100%!important}
+#productionOrderFlow #flowPageHome #flowDropoff2Button{grid-column:1/-1;grid-row:3;width:100%!important}
 #productionOrderFlow #flowPageHome .flow-address-dot{background:#49a976!important;box-shadow:0 0 0 4px #e7f4eb!important;width:9px!important;height:9px!important;margin:0!important}
 #productionOrderFlow #flowPageHome .flow-address-dot.drop{background:#e5a43b!important;box-shadow:0 0 0 4px #fff0d5!important}
 #productionOrderFlow #flowPageHome .flow-address-text{min-width:0!important}
 #productionOrderFlow #flowPageHome .flow-address-text small{font-size:12px!important;color:var(--v2-muted)!important;font-weight:500!important}
-#productionOrderFlow #flowPageHome .flow-address-text strong{white-space:normal!important;overflow-wrap:anywhere!important;font-size:16px!important;line-height:1.4!important;font-weight:850!important;color:var(--v2-ink)!important}
-#productionOrderFlow #flowPageHome .flow-address-text em{font-size:12px!important;color:var(--v2-muted)!important;white-space:normal!important;line-height:1.5!important;font-style:normal!important}
-#productionOrderFlow .v2-swap{position:absolute;right:0;top:50px;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:#89681c;padding:0;cursor:pointer;width:47px}
+#productionOrderFlow #flowPageHome .flow-address-text strong{display:block;white-space:normal!important;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere!important;font-size:16px!important;line-height:1.45!important;font-weight:800!important;color:var(--v2-ink)!important}
+#productionOrderFlow #flowPageHome .flow-address-text em{display:block;overflow:visible!important;text-overflow:clip!important;overflow-wrap:anywhere;font-size:13px!important;color:var(--v2-muted)!important;white-space:normal!important;line-height:1.55!important;font-style:normal!important}
+#productionOrderFlow .v2-swap{position:relative;grid-column:2;grid-row:1/3;align-self:center;justify-self:center;display:flex;flex-direction:column;align-items:center;gap:4px;background:none;border:0;color:#89681c;padding:4px 0;cursor:pointer;width:48px;min-height:60px;z-index:2}
 #productionOrderFlow .v2-swap span{border:1px solid #eddfab;background:#fff8dd;border-radius:50%;font-size:26px;width:44px;height:44px;display:grid;place-items:center}
 #productionOrderFlow .v2-swap small{font-size:11px}
 #productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled){min-height:50px!important;display:block!important}
 #productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled)[hidden]{display:none!important}
 #productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) .flow-address-dot,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) small,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) em,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) .flow-address-arrow{display:none!important}
 #productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) strong{color:#89681c!important}
-#productionOrderFlow .v2-location-tip{display:flex;gap:10px;background:#f4f7f9;padding:13px;border-radius:13px;color:var(--v2-muted);font-size:12px;line-height:1.6;margin-top:12px}
+#productionOrderFlow .v2-location-tip{display:flex;align-items:flex-start;gap:10px;background:#f4f6f8;padding:12px;border-radius:12px;color:var(--v2-muted);font-size:13px;line-height:1.55;margin-top:12px;min-width:0;overflow-wrap:anywhere}
 #productionOrderFlow .v2-location-tip svg{width:20px;height:20px;flex:none}
-#productionOrderFlow .v2-location-tip button{display:block;background:none;border:0;font-weight:850;color:#89681c;padding:7px 0 0;cursor:pointer}
+
 #productionOrderFlow .v2-route-info>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 #productionOrderFlow .v2-route-info span{font-size:12px;color:var(--v2-muted);display:flex;flex-direction:column;gap:6px}
 #productionOrderFlow .v2-route-info strong{font-size:16px;color:var(--v2-ink);font-weight:850}
@@ -22191,23 +22099,26 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 #productionOrderFlow .ubee-native-form-section{background:#fff!important;border:1px solid var(--v2-border)!important;border-radius:19px!important;padding:16px!important;margin:0 0 14px!important;box-shadow:none!important}
 #productionOrderFlow .ubee-native-form-section-title{font-size:17px!important;font-weight:900!important;color:var(--v2-ink)!important;padding:0!important;margin-bottom:13px!important}
 #productionOrderFlow .ubee-native-form-list{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
-#productionOrderFlow .ubee-native-form-row:not(.flow-requirement-check){display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:7px!important;padding:9px 0!important;border:0!important}
+#productionOrderFlow .ubee-native-form-row:not(.flow-requirement-check):not([hidden]){display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:7px!important;padding:10px 0!important;border:0!important;min-width:0;min-height:0;height:auto}
 #productionOrderFlow .ubee-native-form-row>span:first-child{font-size:14px!important;font-weight:750!important;color:var(--v2-ink)!important}
-#productionOrderFlow .flow-input,#productionOrderFlow .flow-select,#productionOrderFlow .flow-textarea,#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger{background:#f4f6f8!important;border:1px solid var(--v2-border)!important;border-radius:12px!important;padding:12px!important;min-height:47px!important;width:100%!important;text-align:left!important;font-size:15px!important;color:var(--v2-ink)!important;box-shadow:none!important}
-#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger .ubee-native-picker-trigger-value{text-align:left!important}
-#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger{justify-content:space-between!important}
-#productionOrderFlow .flow-textarea{min-height:100px!important}
+#productionOrderFlow :is(.flow-input,.flow-select,.flow-textarea):not(.ubee-native-picker-source),#productionOrderFlow .ubee-native-picker-trigger{box-sizing:border-box;background:#f4f6f8!important;border:1px solid var(--v2-border)!important;border-radius:var(--v2-field)!important;padding:12px!important;min-height:48px!important;width:100%!important;min-width:0;max-width:100%;height:auto;text-align:left!important;font-size:16px!important;line-height:1.5!important;color:var(--v2-ink)!important;box-shadow:none!important}
+#productionOrderFlow .ubee-native-picker-trigger .ubee-native-picker-trigger-value{text-align:left!important;white-space:normal;overflow-wrap:anywhere;overflow:visible;line-height:1.5}
+#productionOrderFlow .ubee-native-picker-trigger{justify-content:space-between!important;align-items:center;gap:10px;white-space:normal}
+#productionOrderFlow .flow-textarea:not(.ubee-native-picker-source){min-height:106px!important;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere}
+#productionOrderFlow .flow-textarea.compact,#productionOrderFlow .flow-textarea.v2-address-note,#productionOrderFlow .flow-textarea.v2-address-display{min-height:88px!important}
 #productionOrderFlow #flowTypeChoices,#productionOrderFlow #flowCategoryChoices{display:block!important}
 #productionOrderFlow .ubee-native-selection-list{display:grid!important;gap:9px!important;border:0!important;background:transparent!important}
-#productionOrderFlow .ubee-native-selection-row{border:1px solid var(--v2-border)!important;border-radius:12px!important;padding:14px!important;background:white!important;min-height:68px!important;margin:0!important}
+#productionOrderFlow .ubee-native-selection-row{display:grid!important;grid-template-columns:minmax(0,1fr) 22px!important;align-items:center;gap:10px;border:1px solid var(--v2-border)!important;border-radius:var(--v2-field)!important;padding:14px!important;background:white!important;min-height:68px!important;height:auto;margin:0!important;white-space:normal;overflow-wrap:anywhere}
 #productionOrderFlow .ubee-native-selection-row.active{border:1.5px solid #c6a440!important;background:#fff7d8!important}
 #productionOrderFlow .ubee-native-selection-copy strong{color:var(--v2-ink)!important;font-size:16px!important}
 #productionOrderFlow .ubee-native-selection-copy small{color:var(--v2-muted)!important}
-#productionOrderFlow .ubee-native-selection-mark{display:none!important}
+#productionOrderFlow .ubee-native-selection-mark{display:block!important;border-color:#c7cbd0;background:white;flex:none}
+#productionOrderFlow .ubee-native-selection-row.active .ubee-native-selection-mark{border-color:#b89232;background:#b89232}
 #productionOrderFlow .ubee-address-step-actions,#productionOrderFlow .ubee-native-flow-actionbar,#productionOrderFlow .ubee-native-checkout-actionbar{background:white!important;border-top:1px solid var(--v2-border)!important;padding:12px 15px calc(12px + env(safe-area-inset-bottom))!important;gap:8px!important;flex:none!important}
 #productionOrderFlow .flow-primary{background:var(--v2-yellow)!important;color:var(--v2-ink)!important;border:0!important;border-radius:14px!important;font-size:17px!important;font-weight:900!important;min-height:52px!important;box-shadow:none!important;margin:0!important}
 #productionOrderFlow .flow-primary:disabled{opacity:.55!important}
 #productionOrderFlow .ubee-native-flow-actionbar>.flow-secondary{display:none!important}
+#productionOrderFlow .ubee-native-flow-actionbar{grid-template-columns:minmax(0,1fr)!important}
 #productionOrderFlow #flowPageConfirm .rc4-summary-list,#productionOrderFlow #flowQuoteBreakdown,#productionOrderFlow .rc4-payment-row,#productionOrderFlow .ubee-native-consent-row{background:white!important;border:1px solid var(--v2-border)!important;border-radius:18px!important;padding:14px!important;margin:0 0 14px!important}
 #productionOrderFlow #flowPageConfirm .ubee-native-checkout-row{padding:13px 0!important;gap:8px!important;border-color:var(--v2-border)!important}
 #productionOrderFlow #flowPageConfirm .ubee-native-checkout-row strong{color:var(--v2-ink)!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
@@ -22219,7 +22130,7 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 #productionOrderFlow .v2-timeline li{display:flex;gap:12px;align-items:flex-start;min-height:47px;position:relative;color:#a1a8af;font-size:14px}
 #productionOrderFlow .v2-timeline li:not(:last-child)::after{content:"";position:absolute;left:13px;top:27px;bottom:0;width:1px;background:#dce0e4}
 #productionOrderFlow .v2-timeline li>span{width:27px;height:27px;display:grid;place-items:center;background:#e9edf0;border-radius:50%;font-weight:850;flex:none}
-#productionOrderFlow .v2-timeline li>div{padding-top:4px}
+#productionOrderFlow .v2-timeline li>div{min-width:0;flex:1;padding-top:4px;overflow-wrap:anywhere;line-height:1.5;padding-bottom:12px}
 #productionOrderFlow .v2-timeline li.v2-timeline-current{color:var(--v2-ink)}
 #productionOrderFlow .v2-timeline li.v2-timeline-current>span{background:var(--v2-yellow);color:#89681c;box-shadow:0 0 0 4px #fff5d8}
 #productionOrderFlow .v2-timeline li.v2-timeline-done{color:var(--v2-ink)}
@@ -22231,7 +22142,7 @@ body:has(#productionOrderFlow .flow-page.active:is(#flowPageTask,#flowPageOption
 
 #productionOrderFlow #flowPageHome .v2-home-header{display:flex!important;align-items:center!important;justify-content:space-between!important}
 #productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-home-scroll{padding-bottom:12px!important}
-#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-route-card:has(.v2-swap[hidden]) #flowPickupButton{width:100%!important}
+#productionOrderFlow #flowPageHome .flow-route-card:has(.v2-swap[hidden]){grid-template-columns:minmax(0,1fr)}
 #productionOrderFlow .v2-page-heading .v2-change-service{display:none}
 #productionOrderFlow #flowPageHome .v2-hero .flow-city-icon{width:21px;height:21px}
 #productionOrderFlow #flowPageHome #flowHomeNext{width:100%!important}
@@ -22240,6 +22151,147 @@ body:has(#productionOrderFlow .flow-page.active:is(#flowPageTask,#flowPageOption
 #productionOrderFlow .v2-preference-grid label{position:relative;display:inline-flex;align-items:center;min-height:42px;padding:9px 11px;border:1px solid var(--v2-border);border-radius:12px;background:#fff;color:var(--v2-ink);font-size:13px;font-weight:750;cursor:pointer}
 #productionOrderFlow .v2-preference-grid label:has(input:checked){background:#fff7d8;border-color:#c6a440}
 #productionOrderFlow .v2-preference-grid input{width:14px;height:14px;accent-color:#b89232;margin:0 5px 0 0}
+
+/* RC2: shared components are content-sized; no fixed-height text or clipping on service pages. */
+#productionOrderFlow .flow-page{color:var(--v2-ink);line-height:1.5}
+#productionOrderFlow .flow-page *,#productionOrderFlow .flow-page *::before,#productionOrderFlow .flow-page *::after{box-sizing:border-box}
+#productionOrderFlow .flow-page :is(h1,h2,h3,h4,p,label,strong,small,em,summary,button,a){overflow-wrap:anywhere}
+#productionOrderFlow .flow-page :is(button,summary){white-space:normal;line-height:1.45}
+#productionOrderFlow .flow-page [hidden]{display:none!important}
+#productionOrderFlow .flow-page .hidden{display:none!important}
+#productionOrderFlow .flow-page .flow-scroll{min-width:0;padding-inline:var(--v2-pad);overflow-x:hidden}
+#productionOrderFlow .flow-page .flow-scroll>*{max-width:100%;min-width:0}
+#productionOrderFlow #flowPageHome .flow-home-scroll{padding-inline:0!important}
+#productionOrderFlow .flow-header .flow-title-wrap{min-width:0;text-align:center}
+#productionOrderFlow .flow-header .flow-title,#productionOrderFlow .flow-header .flow-subtitle{height:auto;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#productionOrderFlow .flow-header .flow-subtitle{font-size:12px!important;color:var(--v2-muted)!important}
+#productionOrderFlow #flowPageNotifications .flow-header{grid-template-columns:44px minmax(0,1fr) minmax(66px,auto)}
+#productionOrderFlow #flowPageNotifications #ubeeNotificationReadAll{white-space:normal;min-width:0;font-size:12px!important}
+#productionOrderFlow .flow-progress{grid-template-columns:repeat(4,minmax(0,1fr));align-items:start}
+#productionOrderFlow .flow-progress-item{min-width:0;white-space:normal;text-align:center;line-height:1.35}
+#productionOrderFlow .v2-page-heading p{line-height:1.65}
+#productionOrderFlow .flow-page .flow-card:not(#ubeeRC32Form){background:white!important;border:1px solid var(--v2-border)!important;border-radius:var(--v2-radius)!important;padding:var(--v2-pad)!important;box-shadow:none!important}
+#productionOrderFlow .ubee-native-form-section[hidden],#productionOrderFlow .ubee-native-form-row[hidden],#productionOrderFlow #quickHelperMode[hidden],#productionOrderFlow #flowDurationQuick[hidden],#productionOrderFlow #flowQuoteBreakdown[hidden]{display:none!important}
+#productionOrderFlow .ubee-native-form-section,#productionOrderFlow .ubee-native-form-list,#productionOrderFlow .ubee-native-form-block,#productionOrderFlow .ubee-native-choice-field{min-width:0;max-width:100%;height:auto;overflow:visible}
+#productionOrderFlow .ubee-native-form-section-title{line-height:1.45;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-form-section-caption,#productionOrderFlow .ubee-native-form-help,#productionOrderFlow .ubee-native-field-head small,#productionOrderFlow .ubee-native-selection-copy small{display:block;min-width:0;font-size:14px!important;font-weight:500;line-height:1.55;color:var(--v2-muted)!important;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-form-section-caption{margin:0 0 12px}
+#productionOrderFlow .ubee-native-form-help{margin:2px 0 0!important}
+#productionOrderFlow .ubee-native-field-head{align-items:flex-start;flex-wrap:wrap;gap:5px}
+#productionOrderFlow .ubee-native-form-row>span:first-child,#productionOrderFlow .ubee-native-form-row>.flow-label,#productionOrderFlow .flow-form-group>.flow-label{font-size:14px!important;line-height:1.5;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-form-block{padding:10px 0!important;border-bottom:1px solid var(--v2-border)}
+#productionOrderFlow .ubee-native-form-block:first-child{padding-top:0!important}
+#productionOrderFlow .ubee-native-form-block:last-child{border-bottom:0;padding-bottom:0!important}
+#productionOrderFlow #flowSelectedServiceLabel{font-size:15px!important;color:var(--v2-ink)!important;line-height:1.5}
+#productionOrderFlow #flowPurchaseItems>[data-purchase-row],#productionOrderFlow #quickContactRows>.ubee-native-form-block{background:#fafbfc;border:1px solid var(--v2-border);border-radius:var(--v2-field);padding:12px!important;margin:0 0 12px;min-width:0;overflow:visible}
+#productionOrderFlow #flowPurchaseItems>[data-purchase-row]>strong,#productionOrderFlow #quickContactRows>.ubee-native-form-block>strong{display:block;color:var(--v2-ink);font-size:15px;line-height:1.5}
+#productionOrderFlow .ubee-native-form-row.flow-requirement-check:not([hidden]){display:grid!important;grid-template-columns:minmax(0,1fr) 24px;align-items:center;gap:10px;padding:12px!important;min-height:48px;height:auto;border:1px solid var(--v2-border);border-radius:var(--v2-field);background:#fafbfc;margin:8px 0}
+#productionOrderFlow .ubee-native-inline-control{display:flex;justify-content:flex-start;align-items:center;gap:8px;min-width:0;width:100%;max-width:100%}
+#productionOrderFlow .ubee-native-inline-control .flow-input{flex:1 1 0;min-width:0;width:0!important;text-align:left!important}
+#productionOrderFlow .ubee-native-inline-control>span{flex:none;white-space:normal;line-height:1.45}
+#productionOrderFlow .ubee-native-chip-list{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+#productionOrderFlow .ubee-native-chip{min-width:0;max-width:100%;min-height:44px;height:auto;padding:10px 12px;border-radius:var(--v2-field);border:1px solid var(--v2-border);background:white;color:var(--v2-ink);font-size:14px!important;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#productionOrderFlow .ubee-native-chip.active{background:#fff7d8;border-color:#c6a440;color:#72571a}
+#productionOrderFlow .ubee-native-choice-field{padding:10px 0!important}
+#productionOrderFlow #quickHelperMode{background:white;border:1px solid var(--v2-border);border-radius:var(--v2-radius);padding:var(--v2-pad);margin-bottom:var(--v2-gap)}
+#productionOrderFlow #quickHelperMode .ubee-native-choice-field{padding:0!important}
+#productionOrderFlow .flow-store-summary-main{flex-wrap:wrap;min-width:0}
+#productionOrderFlow .flow-store-summary-badge{max-width:100%;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-inline-panel.show{padding:12px;border-radius:var(--v2-field);background:#fafbfc;border:1px solid var(--v2-border)}
+#productionOrderFlow .flow-form-group{min-width:0;margin-bottom:15px}
+#productionOrderFlow .flow-form-group>.flow-label{display:block;margin-bottom:7px}
+#productionOrderFlow .flow-detail-actions{display:flex;flex-wrap:wrap;gap:8px}
+#productionOrderFlow .flow-form-group .flow-text-link{white-space:normal;min-height:40px;padding:8px 0}
+#productionOrderFlow .flow-check{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;align-items:start;white-space:normal;line-height:1.6}
+#productionOrderFlow .flow-check input{width:20px;height:20px;accent-color:#b89232}
+#productionOrderFlow .flow-input[type=date],#productionOrderFlow .flow-input[type=time]{appearance:none;-webkit-appearance:none;display:block;max-width:100%;min-width:0;box-sizing:border-box}
+#productionOrderFlow .flow-input[type=date]::-webkit-date-and-time-value,#productionOrderFlow .flow-input[type=time]::-webkit-date-and-time-value{text-align:left;min-height:1.4em}
+#productionOrderFlow .flow-input:focus,#productionOrderFlow .flow-textarea:focus,#productionOrderFlow .flow-select:focus,#productionOrderFlow .ubee-native-picker-trigger:focus-visible{border-color:#b89232!important;outline:2px solid #f9e4a0;outline-offset:1px}
+#productionOrderFlow select.flow-select.ubee-native-picker-source{position:absolute!important;width:1px!important;height:1px!important;min-width:1px!important;min-height:1px!important;max-width:1px!important;padding:0!important;margin:0!important;border:0!important;opacity:0!important;overflow:hidden!important;clip:rect(0 0 0 0)!important;clip-path:inset(50%)!important;pointer-events:none!important}
+#productionOrderFlow .flow-search-box{grid-template-columns:minmax(0,1fr) 44px;min-width:0}
+#productionOrderFlow .flow-location-action{border:1px solid var(--v2-border)!important;background:#fff!important;color:var(--v2-ink)!important;border-radius:var(--v2-field)!important;min-height:54px!important;align-items:center;padding:12px!important;white-space:normal}
+#productionOrderFlow .flow-location-action>span:last-child{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .flow-location-action small{font-size:13px!important;color:var(--v2-muted)!important;line-height:1.5}
+#productionOrderFlow .flow-result{grid-template-columns:32px minmax(0,1fr) 16px;min-width:0;min-height:62px;height:auto;padding:12px;border-radius:var(--v2-field);border:1px solid var(--v2-border)}
+#productionOrderFlow .flow-result :is(strong,small){overflow:visible;overflow-wrap:anywhere;white-space:normal;line-height:1.5;text-overflow:clip}
+#productionOrderFlow .flow-address-tabs{min-width:0;grid-template-columns:repeat(2,minmax(0,1fr));border-radius:var(--v2-field)}
+#productionOrderFlow .v2-preference-grid label{max-width:100%;white-space:normal;overflow-wrap:anywhere;line-height:1.45;font-size:14px}
+#productionOrderFlow .v2-preference-grid input{flex:none;width:18px;height:18px}
+#productionOrderFlow .flow-secondary,#productionOrderFlow .flow-small-btn,#productionOrderFlow #flowRetryQuote{max-width:100%;min-height:44px;height:auto;border:1px solid var(--v2-border)!important;background:#fff!important;color:var(--v2-ink)!important;border-radius:var(--v2-field)!important;padding:10px 12px!important;font-size:15px!important;white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+#productionOrderFlow .flow-primary{height:auto;max-width:100%;padding:12px!important;white-space:normal;line-height:1.45}
+#productionOrderFlow .ubee-native-checkout-actionbar{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+#productionOrderFlow .ubee-native-checkout-action-price strong{white-space:normal;overflow-wrap:anywhere;line-height:1.3;font-size:21px}
+#productionOrderFlow #flowPageConfirm .rc4-summary-list,#productionOrderFlow #flowQuoteBreakdown{overflow:visible;min-width:0}
+#productionOrderFlow #flowPageConfirm .ubee-native-checkout-row{grid-template-columns:minmax(64px,30%) minmax(0,1fr) 14px!important;align-items:start;min-width:0;height:auto}
+#productionOrderFlow #flowPageConfirm .ubee-native-checkout-row>span:first-child{min-width:0;overflow-wrap:anywhere;line-height:1.5}
+#productionOrderFlow #flowPageConfirm .ubee-native-checkout-row>strong{min-width:0;line-height:1.6}
+#productionOrderFlow #flowPageConfirm .review-price-detail-row,#productionOrderFlow #statusBox .delivery-detail-row,#productionOrderFlow #statusBox .delivery-details-total{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(70px,42%);gap:10px;align-items:start;padding:11px 0!important;border-bottom:1px solid var(--v2-border);font-size:14px;line-height:1.5;min-width:0;width:100%}
+#productionOrderFlow #flowPageConfirm .review-price-detail-row>*,#productionOrderFlow #statusBox .delivery-detail-row>*,#productionOrderFlow #statusBox .delivery-details-total>*{min-width:0!important;white-space:normal!important;overflow-wrap:anywhere!important;line-height:1.5}
+#productionOrderFlow #flowPageConfirm .review-price-detail-row>strong,#productionOrderFlow #statusBox .delivery-detail-value,#productionOrderFlow #statusBox .delivery-details-total>strong{text-align:right;font-weight:850;color:var(--v2-ink)}
+#productionOrderFlow .ubee-native-consent-row{grid-template-columns:22px minmax(0,1fr);align-items:start}
+#productionOrderFlow .ubee-native-consent-row input{accent-color:#b89232}
+#productionOrderFlow .ubee-native-consent-row span,#productionOrderFlow .ubee-native-consent-row small{min-width:0;white-space:normal;overflow-wrap:anywhere;line-height:1.6}
+#productionOrderFlow .ubee-native-consent-row small{font-weight:500}
+#productionOrderFlow .ubee-native-consent-row small span{display:block;background:#fff7d8;border-radius:10px;padding:10px;margin-top:7px}
+#productionOrderFlow #step5 .ubee-native-group,#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-group{background:#fff;border:1px solid var(--v2-border);border-radius:var(--v2-radius);padding:var(--v2-pad);margin:0 0 var(--v2-gap)!important;min-width:0;overflow:visible}
+#productionOrderFlow #step5 .ubee-native-group-title,#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-group-title{font-size:17px!important;color:var(--v2-ink)!important;line-height:1.45;font-weight:850;margin:0 0 12px!important}
+#productionOrderFlow #step5 .ubee-native-group-list,#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-list{background:transparent;border:0;border-radius:0;overflow:visible;min-width:0}
+#productionOrderFlow #step5 .ubee-native-detail-disclosure>summary{min-width:0;gap:10px;padding:12px 0;white-space:normal;line-height:1.5}
+#productionOrderFlow #step5 .ubee-native-detail-disclosure>summary span:first-child{min-width:0;flex:1;overflow-wrap:anywhere}
+#productionOrderFlow #step5 .ubee-native-info-row{padding:10px 0;min-width:0;gap:12px;flex-wrap:wrap}
+#productionOrderFlow #step5 #statusBox,#productionOrderFlow #step5 .ubee-native-task-detail-content{padding:8px 0!important;min-width:0;overflow-wrap:anywhere}
+#productionOrderFlow #step5 #step5LiveStatusPanel{min-width:0;overflow:visible}
+#productionOrderFlow #step5 .customer-tracking-health-main{min-width:0}
+#productionOrderFlow #step5 .customer-tracking-health-time{white-space:normal!important;overflow-wrap:anywhere}
+#productionOrderFlow #step5 .ubee-native-active-kicker strong{white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow #step5 #confirmPaidBtn,#productionOrderFlow #step5 #payCashBtn:not(.hidden){width:100%;height:auto;min-height:52px;border-radius:14px;white-space:normal;overflow-wrap:anywhere;padding:12px;background:var(--v2-yellow);color:var(--v2-ink)}
+#productionOrderFlow #step5 .ubee-customer-cancel-primary{width:100%;height:auto;min-height:52px;border-radius:14px;white-space:normal;overflow-wrap:anywhere;padding:12px}
+#productionOrderFlow #scheme3ActiveSettlement{padding:14px 0 0;margin:14px 0 0;border-top:1px solid var(--v2-border);min-width:0}
+#productionOrderFlow #scheme3ActiveSettlement p,#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-group p{line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--v2-ink)}
+#productionOrderFlow #iubeeCompletionActions{margin-top:14px;min-width:0}
+#productionOrderFlow .ubee-native-action-row{min-height:48px;height:auto;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow #iubeeCompletionActions .ubee-native-action-row{padding:11px 12px}
+#productionOrderFlow .ubee-native-action-row>span{min-width:0;line-height:1.5;white-space:normal}
+#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-row{grid-template-columns:minmax(64px,34%) minmax(0,1fr);min-width:0;gap:10px;padding:12px 0;align-items:start}
+#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-row>*{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6}
+#productionOrderFlow .ubee-native-order-summary{border-radius:var(--v2-radius);border-color:var(--v2-border);background:#fff3c2;min-width:0;flex-wrap:wrap}
+#productionOrderFlow .ubee-native-order-summary>div:first-child{flex:1 1 130px}
+#productionOrderFlow .ubee-native-order-summary-amount{flex:0 1 auto;max-width:100%;min-width:0}
+#productionOrderFlow .ubee-native-order-summary-amount strong{white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-native-order-item{border-radius:var(--v2-radius);border-color:var(--v2-border);min-width:0}
+#productionOrderFlow .ubee-order-life-head{flex-wrap:wrap}
+#productionOrderFlow .ubee-order-life-route{overflow-wrap:anywhere;white-space:normal}
+#productionOrderFlow #step5 img,#productionOrderFlow #flowPageProfileDetail img{max-width:100%;object-fit:contain}
+#productionOrderFlow #flowPageNotifications .ubee-notify-row{padding:14px!important;border:1px solid var(--v2-border)!important;border-radius:var(--v2-radius)!important;margin-bottom:8px;min-width:0}
+#productionOrderFlow #flowPageNotifications .ubee-notify-toolbar{flex-wrap:wrap}
+#productionOrderFlow #flowPageNotifications .ubee-notify-message{white-space:pre-wrap;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-v17-native-group,#productionOrderFlow .ubee-v17-native-faq,#productionOrderFlow .ubee-v17-about{border-radius:var(--v2-radius)!important;border-color:var(--v2-border)!important}
+#productionOrderFlow .ubee-v17-native-item,#productionOrderFlow .ubee-v17-native-switch-row{min-width:0;height:auto;white-space:normal}
+#productionOrderFlow .ubee-v17-native-item>*,#productionOrderFlow .ubee-v17-native-switch-row>*{min-width:0;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-v17-native-subhead>strong{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#productionOrderFlow .ubee-v17-native-scroll{padding-inline:var(--v2-pad)!important}
+.ubee-native-picker-sheet{min-width:0;max-width:100%;box-sizing:border-box}
+.ubee-native-picker-option{white-space:normal;overflow-wrap:anywhere;line-height:1.5}
+.ubee-native-picker-option>span:first-child{min-width:0;overflow-wrap:anywhere}
+.ubee-native-picker-option.is-selected{background:#fff7d8;border-radius:12px;color:#72571a}
+.ubee-native-picker-head{grid-template-columns:44px minmax(0,1fr) 44px}
+.ubee-native-picker-list{min-height:0}
+.ubee-customer-dialog-card{max-height:85dvh;overflow-y:auto;min-width:0;overflow-wrap:anywhere}
+.ubee-customer-dialog-actions button{height:auto;white-space:normal;overflow-wrap:anywhere;padding:12px}
+@media(max-width:359px){
+  #productionOrderFlow{--v2-pad:12px}
+  #productionOrderFlow #flowPageHome.ubee-rc32-form-open #ubeeRC32Form{padding-inline:12px!important}
+  #productionOrderFlow .ubee-native-create-scroll{padding-inline:12px!important}
+  #productionOrderFlow .ubee-native-form-section,#productionOrderFlow #step5 .ubee-native-group,#productionOrderFlow #flowPageProfileDetail .ubee-native-detail-group{padding:12px!important}
+  #productionOrderFlow .ubee-native-checkout-actionbar{grid-template-columns:minmax(0,1fr)!important;gap:7px!important}
+  #productionOrderFlow .ubee-native-checkout-action-price{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+  #productionOrderFlow #flowPageConfirm .ubee-native-checkout-row{grid-template-columns:minmax(0,1fr) 14px!important;row-gap:4px!important}
+  #productionOrderFlow #flowPageConfirm .ubee-native-checkout-row>span:first-child{grid-column:1;grid-row:1}
+  #productionOrderFlow #flowPageConfirm .ubee-native-checkout-row>strong{grid-column:1;grid-row:2}
+  #productionOrderFlow #flowPageConfirm .ubee-native-checkout-chevron{grid-column:2;grid-row:1/3;align-self:center}
+  #productionOrderFlow #flowPageProfileDetail .ubee-native-detail-row{grid-template-columns:minmax(0,1fr);gap:4px}
+  #productionOrderFlow #flowPageNotifications .ubee-notify-filters,#productionOrderFlow #ubeeV17OrderFilters{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
 </style>
 </body>
 </html>
