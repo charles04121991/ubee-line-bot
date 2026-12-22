@@ -2,11 +2,11 @@
 <html lang="zh-TW" class="ubee-app-starting" style="background:#ffffff;">
 <head>
 <!-- V1.8.0 RC4-HF2 — Unified Native Task Actions & Terminal Display (candidate). Based on RC4-HF1; UI and terminal display only; API/Manifest/SW contracts unchanged. -->
-<meta name="iubee-customer-ui-release" content="20261211-customer-v1-8-0-rc4-hf2-native-task-actions">
+<meta name="iubee-customer-ui-release" content="20261222-customer-v2-0-0-rc1-ui-test">
 <meta charset="utf-8"/>
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
 <!-- iUBee 跑腿用戶端 Manifest：與 Web Clip 安裝描述檔分開管理 -->
-<link href="/manifest-order.json?v=20261221-customer-v1-8-0-rc4-hf2-scheme3-rc1-test" rel="manifest"/>
+<link href="/manifest-order.json?v=20261222-customer-v2-0-0-rc1-scheme3-rc1-test" rel="manifest"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="apple-touch-icon"/>
 <link href="/ubee-customer-icon-192.png?v=20261209-iubee-brand-v4" rel="icon" sizes="192x192" type="image/png"/>
 <link href="/ubee-customer-icon-512.png?v=20261209-iubee-brand-v4" rel="icon" sizes="512x512" type="image/png"/>
@@ -17,7 +17,7 @@
 <meta content="iUBee 跑腿" name="application-name"/>
 <meta content="light only" name="color-scheme"/>
 <meta content="#ffffff" name="theme-color"/>
-<title>iUBee 跑腿｜V1.8.0 RC4-HF2 — Pricing Plan 3 RC1 (TEST)</title>
+<title>iUBee 跑腿｜V2.0.0 RC1 — Pricing Plan 3 RC1 (TEST)</title>
 <!-- iUBee 用戶端 V2.12 + Password Reset V3：2026-08-14｜LINE Messaging API Bot 全自動核對；不使用 LIFF／不需客服 -->
 <!-- iUBee 客戶端：文字化地址、後端計價、訂單進度及 ETA；不載入可視地圖 SDK。 -->
 <style>
@@ -5717,32 +5717,32 @@ body.ubee-rider-rating-gate-open .ubee-primary-bottom-nav{
 
 
 <style id="ubee-native-order-transition-rc4-style">
-#ubeeOrderTransitionRC4[hidden],#ubeeOrderWaitingRC4[hidden]{display:none!important}
+#ubeeOrderTransitionRC4[hidden]{display:none!important}
 #ubeeOrderTransitionRC4{position:fixed;inset:0;z-index:2147482000;background:#fff;color:#111;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:calc(24px + env(safe-area-inset-top)) 24px calc(24px + env(safe-area-inset-bottom));overflow:auto;overscroll-behavior:contain;outline:none;gap:14px}
 .rc4-spinner{width:56px;height:56px;flex:none;border:4px solid #efefef;border-top-color:#eab308;border-radius:50%;animation:rc4Spin .95s linear infinite}
 @keyframes rc4Spin{to{transform:rotate(360deg)}}
 #ubeeOrderTransitionRC4 h2{font-size:22px;margin:0;line-height:1.4;font-weight:850}
 #ubeeOrderTransitionRC4 p{margin:0;font-size:14px;line-height:1.65;color:#666;max-width:320px}
-#ubeeOrderWaitingRC4{display:grid;place-items:center;margin:0 auto 2px;width:88px;height:88px}
-#ubeeOrderWaitingRC4 svg{width:88px;height:88px;display:block}
+
+
 /* RC4-HF1 C111–C115: decorative blips, synchronized with clockwise sweep. */
-#ubeeOrderWaitingRC4 .rc4-radar-sweep{transform-box:view-box;transform-origin:60px 60px;animation:rc4Spin 3.5s linear infinite}
-#ubeeOrderWaitingRC4 .rc4-radar-dot{fill:#eab308;opacity:.55;animation:ubeeRC4HF1RadarGlow 3.5s linear infinite}
-#ubeeOrderWaitingRC4 .rc4-radar-dot-1{animation-delay:-0.391s}
-#ubeeOrderWaitingRC4 .rc4-radar-dot-2{animation-delay:-3.097s}
-#ubeeOrderWaitingRC4 .rc4-radar-dot-3{animation-delay:-2.327s}
-#ubeeOrderWaitingRC4 .rc4-radar-dot-4{animation-delay:-1.532s}
-@keyframes ubeeRC4HF1RadarGlow{0%{opacity:1}15%{opacity:.85}65%,100%{opacity:.12}}
-#ubeeRC4HF1RadarLegend{display:none;margin:0;color:#6f7378;font-size:12px;line-height:1.5;text-align:center}
-#step5LiveStatusPanel[data-wait-mode="immediate"] #ubeeRC4HF1RadarLegend{display:block}
-#step5LiveStatusPanel[data-wait-offline="true"] #ubeeOrderWaitingRC4 .rc4-radar-sweep,#step5LiveStatusPanel[data-wait-offline="true"] #ubeeOrderWaitingRC4 .rc4-radar-dot{animation-play-state:paused}
+
+
+
+
+
+
+
+
+
+
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode="immediate"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="scheduled"] .ubee-native-active-eta,#productionOrderFlow #step5LiveStatusPanel[data-wait-mode="cash"] .ubee-native-active-eta{display:none}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status{text-align:center}
 #productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""]) .ubee-native-active-status strong{font-size:21px;line-height:1.4}
-#productionOrderFlow #step5LiveStatusPanel[data-wait-mode]:not([data-wait-mode=""])+#ubeeCustomerProgressCard{display:none}
+
 #ubeeRC4OfflineHint{display:none;color:#825b00;font-size:13px;line-height:1.5;text-align:center;margin:0}
 #step5LiveStatusPanel[data-wait-offline="true"] #ubeeRC4OfflineHint{display:block}
-@media(prefers-reduced-motion:reduce){.rc4-spinner,#ubeeOrderWaitingRC4 .rc4-radar-sweep,#ubeeOrderWaitingRC4 .rc4-radar-dot{animation:none!important}}
+
 </style>
 </head>
 <body class="ubee-app-starting" style="background:#ffffff;">
@@ -6470,14 +6470,6 @@ function customerBrandDisplayV18(value){return String(value??'').replace(/(^|[^A
         </div>
 </div>
 <div class="ubee-delivery-settings-card">
-<div class="form-title">配送偏好</div>
-<div class="ubee-chip-grid">
-<label><input data-ubee-delivery-pref="" type="checkbox" value="call_before_arrival"/>抵達前聯絡</label>
-<label><input data-ubee-delivery-pref="" type="checkbox" value="no_doorbell"/>不按門鈴</label>
-<label><input data-ubee-delivery-pref="" type="checkbox" value="leave_reception"/>可放管理室</label>
-<label><input data-ubee-delivery-pref="" type="checkbox" value="keep_warm"/>需要保溫</label>
-<label><input data-ubee-delivery-pref="" type="checkbox" value="keep_dry"/>不可淋雨</label>
-</div>
 <div class="form-title" style="margin-top:14px">交通工具偏好</div>
 <div class="ubee-radio-grid">
 <label><input checked="" name="ubeeVehiclePreference" type="radio" value="any"/>不限</label>
@@ -6656,8 +6648,8 @@ let userId = '';
 let currentCustomer = null;
 
 function showCustomerAuthConnectionError(message){console.error('iUBee 訂單憑證連線異常',message)}
-const UBEE_CUSTOMER_RELEASE='20261221-customer-v1-8-0-rc4-hf2-scheme3-rc1-test';
-const UBEE_CUSTOMER_UI_RELEASE='20261211-customer-v1-8-0-rc4-hf2-native-task-actions';
+const UBEE_CUSTOMER_RELEASE='20261222-customer-v2-0-0-rc1-scheme3-rc1-test';
+const UBEE_CUSTOMER_UI_RELEASE='20261222-customer-v2-0-0-rc1-ui-test';
 function customerOptionalStorageGet(key){try{return localStorage.getItem(key);}catch(_){return null;}}
 function customerOptionalStorageSet(key,value){try{localStorage.setItem(key,value);return true;}catch(_){return false;}}
 function customerOptionalStorageRemove(key){try{localStorage.removeItem(key);return true;}catch(_){return false;}}
@@ -6904,6 +6896,7 @@ function clearMapObject(object){
 // HF4.7.1: 唯一 GPS 取得入口。GPS 只更新頂部「目前位置」，不得修改訂單服務城市。
 async function requestCurrentLocationForMap(){
   const epoch=++customerLocationEpoch;
+  customerV2ResolvedPickupLocation=null;
   if(!customerAutoLocationEnabled()){
     setHomeLocationUiState('選擇服務地區');
     setCustomerLocationStatus('自動定位已關閉，可在「我的」設定開啟。');
@@ -9433,10 +9426,11 @@ function clearNearbyAutoFill(clearFields){
 // HF4.7.1: 唯一定位顯示／設定控制器；不建立第二套地理編碼 API。
 const CUSTOMER_AUTO_LOCATION_KEY='ubee_setting_auto_location';
 let customerLocationEpoch=0;
+let customerV2ResolvedPickupLocation=null;
 let currentLocationUiSyncEpoch=-1;
 let customerLocationStatusMessage='尚未取得目前位置。';
 function customerAutoLocationEnabled(){
-  try{return localStorage.getItem(CUSTOMER_AUTO_LOCATION_KEY)==='true';}
+  try{return localStorage.getItem(CUSTOMER_AUTO_LOCATION_KEY)!=='false';}
   catch(_){return false;}
 }
 function updateCustomerLocationControls(){
@@ -9524,6 +9518,7 @@ async function setCustomerAutoLocationEnabled(enabled){
   if(!next){
     // 令在途 GPS / 反查結果失效，防止關閉後再突然顯示位置。
     customerLocationEpoch++;
+    customerV2ResolvedPickupLocation=null;
     currentLocationLat=null;currentLocationLng=null;
     currentLocationUiSyncKey='';currentLocationUiSyncPromise=null;
     setHomeLocationUiState('選擇服務地區');
@@ -9558,6 +9553,11 @@ async function syncCurrentLocationHomeUi(lat,lng,epoch=customerLocationEpoch){
       const city=String(loc.city||'').trim().replace(/^臺/,'台');
       const district=String(loc.district||'').trim();
       const display=city?`${city}${district&&district!==city?'・'+district:''}`:'目前位置';
+      // V2: reuse the existing reverse-geocoded full address; do not change service city.
+      const fullAddress=String(loc.formattedAddress||'').trim();
+      const fullEnough=fullAddress.length>=6&&/(?:[路街巷弄號段]|[0-9０-９])/.test(fullAddress)&&Boolean(city&&district);
+      customerV2ResolvedPickupLocation=fullEnough?{epoch,resolvedAt:Date.now(),point:{address:fullAddress,formattedAddress:fullAddress,city,district,placeId:String(loc.placeId||''),lat:latitude,lng:longitude,addressDetail:'',contactName:'',phone:'',label:'目前位置',_autoGps:true}}:null;
+      window.dispatchEvent(new Event('iubee:v2-location-resolved'));
       setHomeLocationUiState(display);
       setCustomerLocationStatus(city?`GPS 位置：${display}。訂單服務城市可另外選擇。`:'GPS 已取得，但無法辨識行政區。');
       return true;
@@ -11287,7 +11287,6 @@ const ubeeOrderTransitionRC4 = (()=>{
   return Object.freeze({begin,phase,end,busy:()=>active,known:()=>knownOrderId});
 })();
 function renderUBeeOrderWaitingRC4(order){
-  const card=document.getElementById('ubeeOrderWaitingRC4');if(!card)return;
   const id=String(order?.id||order?.orderId||order?.orderNo||'').trim().toUpperCase();
   const selected=String(currentOrderId||'').trim().toUpperCase();
   // Never use an order from a stale polling response or an unbound cached record.
@@ -11297,7 +11296,6 @@ function renderUBeeOrderWaitingRC4(order){
   const status=source&&(source.status||source.riderStatus||source._trackingSummary?.status)?getCustomerCanonicalStatus(source,''):'';
   const incident=source?._customerIncident||source?._trackingSummary?.activeIncident||source?.postPickupCancellationRequested===true;
   const mode=incident?'':status==='pending_dispatch'?'immediate':status==='pending_schedule'?'scheduled':status==='pending_payment'?'cash':'';
-  card.hidden=mode!=='immediate';
   const panel=document.getElementById('step5LiveStatusPanel');
   if(panel){panel.dataset.waitMode=mode;panel.dataset.waitOffline=String(!!mode&&!navigator.onLine);}
 }
@@ -14007,6 +14005,7 @@ const UBeeEnhancements = (() => {
       dropoffPhone:value('dropoffPhone'),
       dropoff2Phone:value('dropoff2Phone'),
       pickupAddressNote:value('pickupAddressNote'),
+      deliveryPreferences:Array.from(document.querySelectorAll('[data-ubee-delivery-pref]:checked')).map(el=>el.value),
       dropoffAddressNote:value('dropoffAddressNote'),
       dropoff2AddressNote:value('dropoff2AddressNote'),
       pickupLat:finiteOrNull(pickupLat),
@@ -14875,8 +14874,8 @@ body.flow-active>.app{display:none!important;}
 .flow-city-btn{max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:9px 10px;border-radius:999px;background:#f5f6f7;font-size:14px;text-align:center;}
 .flow-progress{flex:0 0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:9px 10px;background:#fff;border-bottom:1px solid var(--flow-line);}
 .flow-progress-item{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0;color:#989ca1;font-size:13px;font-weight:900;white-space:nowrap;}
-.flow-progress-item::before{content:attr(data-number);display:grid;place-items:center;width:19px;height:19px;flex:0 0 19px;border-radius:50%;background:#eef0f2;color:#7e8388;font-size:13px;}
-.flow-progress-item.active{color:#111;}.flow-progress-item.active::before{background:var(--flow-accent);color:#111;}.flow-progress-item.done::before{content:"✓";background:#111;color:#fff;}
+.flow-progress-item::before{content:"";display:block;width:100%;height:4px;border-radius:99px;background:#dfe3e6;}
+.flow-progress-item.active{color:#89681c;}.flow-progress-item.active::before{background:#ffce36;}.flow-progress-item.done::before{background:#b89232;}
 .flow-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:14px 14px 94px;}
 .flow-home-scroll{display:flex;flex-direction:column;min-height:100%;padding-top:12px;}
 .flow-home-scroll>*{width:100%;flex:0 0 auto;}
@@ -15425,20 +15424,15 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-shell">
 <div class="flow-loading" id="flowLoading"><div class="flow-spinner"></div><div id="flowLoadingText">系統處理中…</div></div>
 <section class="flow-page active" data-page="home" id="flowPageHome">
-<header class="flow-header home">
-<div class="flow-brand"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span> 跑腿</div>
-<div class="ubee-home-header-actions">
-<button class="flow-city-btn" id="flowCityButton" type="button" aria-label="選擇服務地區" aria-haspopup="dialog" aria-controls="serviceCityModal">
+<header class="flow-header home v2-home-header"><div class="flow-brand"><span class="iubee-brand-mark"><span class="iubee-brand-i">i</span>UBee</span> 跑腿</div><button class="flow-back-btn v2-address-back" id="ubeeRC32FormBack" type="button" aria-label="返回服務選擇">‹</button><div class="v2-address-title" id="ubeeRC32SelectedService">幫我送</div><button type="button" class="v2-bell" data-v2-notify aria-label="通知"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4"/></svg></button></header>
+<div class="flow-progress" data-progress="0"></div>
+<div class="flow-scroll flow-home-scroll">
+<section class="ubee-rc32-discovery" id="ubeeRC32Discovery" aria-label="iUBee 跑腿服務首頁">
+<div class="v2-hero"><button class="flow-city-btn" id="flowCityButton" type="button" aria-label="選擇服務地區" aria-haspopup="dialog" aria-controls="serviceCityModal">
 <svg class="flow-city-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 0 1 16 0Z" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="10" r="2.7" stroke="currentColor" stroke-width="1.8"/></svg>
 <span class="flow-city-label" id="flowCityLabel">定位中…</span>
 <span class="flow-city-chevron" aria-hidden="true">⌄</span>
-</button>
-</div>
-</header>
-<div class="flow-progress" data-progress="0"></div>
-<div class="flow-scroll flow-home-scroll">
-<!-- Customer RC3.2-HF1: ONE existing flowServiceTabs moved from RC2 checkout to native discovery. -->
-<section class="ubee-rc32-discovery" id="ubeeRC32Discovery" aria-label="iUBee 跑腿服務首頁">
+</button><h1>今天需要小U<br>幫你做什麼？</h1><p>代買、取送、生活跑腿</p></div>
 <section class="flow-home-active-task-card" id="flowHomeActiveTaskCard" hidden aria-live="polite">
   <div class="flow-home-active-task-head">
     <div><small>目前有進行中的任務</small><strong id="flowHomeActiveTaskTitle">任務進行中</strong></div>
@@ -15449,39 +15443,21 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     <i></i><i></i><i></i><i></i><i></i>
   </div>
 </section>
-<div class="ubee-rc32-section-head"><h3>需要小U幫你做什麼？</h3><span>選擇一項服務開始下單</span></div>
-<div aria-label="選擇跑腿服務" class="flow-service-tabs" id="flowServiceTabs" role="tablist">
-<button aria-selected="true" class="flow-service-tab active" data-service="send" role="tab" type="button">
-<span class="flow-service-label">幫我送</span>
-</button>
-<button aria-selected="false" class="flow-service-tab" data-service="pickup" role="tab" type="button">
-<span class="flow-service-label">幫我取</span>
-</button>
-<button aria-selected="false" class="flow-service-tab" data-service="buy" role="tab" type="button">
-<span class="flow-service-label">幫我買</span>
-</button>
-<button aria-selected="false" class="flow-service-tab" data-service="queue" role="tab" type="button">
-<span class="flow-service-label">幫排隊</span>
-</button>
-<button aria-selected="false" class="flow-service-tab" data-service="helper" role="tab" type="button">
-<span class="flow-service-label">全能跑腿</span>
-</button>
-<button aria-selected="false" class="flow-service-tab" data-service="drive" role="tab" type="button">
-<span class="flow-service-label">代駕</span>
-</button>
-</div>
+<div class="v2-services"><h2>選擇跑腿服務</h2><div aria-label="選擇跑腿服務" class="flow-service-tabs" id="flowServiceTabs" role="tablist"><button aria-selected="true" class="flow-service-tab active" data-service="send" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 4 18 8-18 8 4-8-4-8Zm4 8h14"/></svg><span class="flow-service-label">幫我送</span><small>文件、包裹</small></button>
+<button aria-selected="false" class="flow-service-tab" data-service="pickup" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16v13H4zM4 8l4-5h8l4 5M12 3v5M9 13h6"/></svg><span class="flow-service-label">幫我取</span><small>包裹、門市</small></button>
+<button aria-selected="false" class="flow-service-tab" data-service="buy" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 8h14l2 13H3L5 8Zm4 0V6a3 3 0 0 1 6 0v2"/></svg><span class="flow-service-label">幫我買</span><small>餐點、用品</small></button>
+<button aria-selected="false" class="flow-service-tab" data-service="queue" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg><span class="flow-service-label">幫排隊</span><small>候位、等候</small></button>
+<button aria-selected="false" class="flow-service-tab" data-service="helper" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 14 6-8 5 1 7 6-5 8-4-1-9-6Zm6-8 3 3 4 1 3-3-5-3-5 2Z"/></svg><span class="flow-service-label">全能跑腿</span><small>客製化委託</small></button>
+<button aria-selected="false" class="flow-service-tab" data-service="drive" role="tab" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 10 2-6h10l2 6 2 3v6H3v-6l2-3Zm0 0h14M7 16h2m6 0h2M5 19v2m14-2v2"/></svg><span class="flow-service-label">代駕</span><small>客戶車輛</small></button></div></div>
+<a class="v2-estimate" href="/estimate.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M8 7h8M8 12h1m6 0h1m-8 4h1m6 0h1"/></svg><span><strong>快速估價</strong><small>選擇地址，預覽任務費用</small></span><b aria-hidden="true">›</b></a>
 </section>
 <div class="flow-card" id="ubeeRC32Form">
-<!-- RC3.2 form is a separate view of the SAME home/order controller, not a duplicate checkout. -->
-<div class="ubee-rc32-form-header" id="ubeeRC32FormHeader">
- <button class="ubee-rc32-back" id="ubeeRC32FormBack" type="button" aria-label="返回服務選擇">‹ <span>返回服務選擇</span></button>
- <div class="ubee-rc32-form-selection"><span>目前服務</span><strong id="ubeeRC32SelectedService">幫我送</strong><button id="ubeeRC32ChangeService" type="button">更換服務</button></div>
-</div>
+<div class="v2-page-heading" id="ubeeRC32FormHeader"><h1>服務地點</h1><p>確認取件與送達地點，地址可隨時修改。</p><button id="ubeeRC32ChangeService" class="v2-change-service" type="button">更換服務</button></div>
 <div id="quickHelperMode" hidden><div class="ubee-native-choice-field"><div class="ubee-native-choice-field-title">任務地點</div><div aria-label="全能任務地點模式" class="ubee-native-chip-list" id="flowHelperLocationOptions" role="radiogroup">
 <button aria-pressed="true" class="ubee-native-chip active" data-helper-location="route" type="button">需要前往另一地點</button>
 <button aria-pressed="false" class="ubee-native-chip" data-helper-location="single" type="button">同地點完成</button>
 </div><div class="ubee-native-form-help">同地點完成適合現場確認、代辦、排查或等待後回報，不會另外計算送達路線。</div></div></div>
-<div class="flow-route-card">
+<section class="v2-location-card"><div class="flow-route-card">
 <button class="flow-address-button" id="flowPickupButton" type="button">
 <span class="flow-address-dot"></span>
 <span class="flow-address-text"><small id="flowPickupLabel">取件地點</small><strong id="flowPickupText">請選擇取件地址</strong><em id="flowPickupMeta">選擇地址，聯絡資訊於下一步確認</em></span>
@@ -15492,27 +15468,33 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <span class="flow-address-text"><small id="flowDropoffLabel">送達點 1</small><strong id="flowDropoffText">請選擇第一個送達地址</strong><em id="flowDropoffMeta">第一個送達點為必填</em></span>
 <span class="flow-address-arrow">›</span>
 </button>
-<button class="flow-address-button" id="flowDropoff2Button" type="button">
+<button class="v2-swap" id="v2SwapAddresses" type="button" aria-label="互換取件與送達地點"><span>⇅</span><small>互換</small></button>
+<button class="flow-address-button v2-second" id="flowDropoff2Button" type="button">
 <span class="flow-address-dot drop"></span>
 <span class="flow-address-text"><small id="flowDropoff2Label">送達點 2（選填）</small><strong id="flowDropoff2Text">新增第二個送達地點</strong><em id="flowDropoff2Meta">第二站依距離計價</em></span>
 <span class="flow-address-arrow">›</span>
 </button>
 </div>
 <button class="flow-text-link" id="flowClearDropoff2" type="button" hidden style="margin-top:8px">移除送達點 2</button>
+<div class="v2-location-tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg><div><span id="v2LocationHint">可使用目前位置，或點選地址補充門牌、聯絡人與電話。</span><button id="v2UsePickupLocation" type="button">帶入目前位置</button></div></div>
+</section>
+<section class="v2-route-info" aria-live="polite"><h3>地址資訊</h3><div><span>配送距離<strong id="v2RouteDistance">待填地址</strong></span><span>預估行車時間<strong id="v2RouteDuration">待填地址</strong></span></div></section>
 <div class="flow-task-preview" id="flowTaskPreview" hidden><div class="flow-task-preview-text" id="flowTaskPreviewText"></div><button class="flow-text-link" id="flowEditTaskButton" type="button">修改</button></div>
 <div class="flow-status" id="flowHomeStatus" role="status" aria-live="polite"></div>
-<div class="ubee-address-step-actions"><button class="flow-primary flow-home-next" id="flowHomeNext" type="button">下一步</button></div>
+
 </div>
 </div>
+<div class="ubee-address-step-actions"><button class="flow-primary flow-home-next" id="flowHomeNext" type="button">下一步：任務內容</button></div>
 </section>
 <section class="flow-page" data-page="task" id="flowPageTask">
 <header class="flow-header">
 <button aria-label="返回" class="flow-back-btn" data-go="home" type="button">‹</button>
 <div class="flow-title-wrap"><div class="flow-title">任務內容</div><div class="flow-subtitle">設定這筆任務需要小U完成的內容</div></div>
-<span></span>
+<button type="button" class="v2-bell" data-v2-notify aria-label="通知"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4"/></svg></button>
 </header>
 <div class="flow-progress" data-progress="1"></div>
 <div class="flow-scroll ubee-native-create-scroll">
+<div class="v2-page-heading"><h1>任務內容</h1><p>根據服務填寫小U執行這筆任務所需資訊。</p></div>
 
 <section class="ubee-native-form-section" id="flowTaskClassification">
 <div class="ubee-native-form-section-title">任務類型</div>
@@ -15524,7 +15506,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 </div>
 </section>
 
-<section class="ubee-native-form-section" id="quickContacts"><div class="ubee-native-form-section-title">聯絡資訊</div><div class="ubee-native-form-list"><div id="quickContactRows"></div><button type="button" class="flow-small-btn" id="quickCopyContact">送達方沿用取件聯絡人及電話</button></div></section>
 <section class="ubee-native-form-section" id="flowTaskNoteGroup">
 <div class="ubee-native-form-section-title" id="flowTaskNoteLabel">要請小U完成什麼？ <span class="flow-required">＊</span></div>
 <div class="ubee-native-form-list">
@@ -15604,19 +15585,21 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <label class="ubee-native-form-row stack flow-requirement-select" id="flowItemSizeGroup" for="flowItemSize"><span>物品大小</span><select class="flow-select" id="flowItemSize"><option value="small">小型｜機車可載</option><option value="medium">中型｜需較大空間</option><option value="large">大型｜請先與客服確認</option></select></label>
 <label class="ubee-native-form-row stack flow-requirement-select" id="flowUpstairsGroup" for="flowUpstairs"><span>搬上樓需求</span><select class="flow-select" id="flowUpstairs"><option value="none">不需要</option><option value="elevator">有電梯</option><option value="no_elevator">需要走樓梯</option></select></label>
 </div></section>
+<section class="ubee-native-form-section" id="quickContacts"><div class="ubee-native-form-section-title">任務聯絡人</div><div class="ubee-native-form-list"><div id="quickContactRows"></div><button type="button" class="flow-small-btn" id="quickCopyContact">送達方沿用取件聯絡人及電話</button></div></section>
 <div class="flow-status" id="flowTaskStatus"></div>
 </div>
-<div class="ubee-native-flow-actionbar"><button class="flow-secondary" data-go="home" type="button">上一步</button><button class="flow-primary" id="flowTaskNext" type="button">下一步：任務時間</button></div>
+<div class="ubee-native-flow-actionbar"><button class="flow-secondary" data-go="home" type="button">上一步</button><button class="flow-primary" id="flowTaskNext" type="button">下一步：執行時間</button></div>
 </section>
 
 <section class="flow-page" data-page="options" id="flowPageOptions">
 <header class="flow-header">
 <button aria-label="返回" class="flow-back-btn" data-go="task" type="button">‹</button>
 <div class="flow-title-wrap"><div class="flow-title">配送設定</div><div class="flow-subtitle">選擇執行時間與處理速度</div></div>
-<span></span>
+<button type="button" class="v2-bell" data-v2-notify aria-label="通知"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4"/></svg></button>
 </header>
 <div class="flow-progress" data-progress="2"></div>
 <div class="flow-scroll ubee-native-create-scroll">
+<div class="v2-page-heading"><h1>執行時間</h1><p>可立即媒合，或安排小U於指定時間執行。</p></div>
 <section class="ubee-native-form-section">
 <div class="ubee-native-form-section-title">任務時間</div>
 <div class="ubee-native-selection-list" id="flowTimingList">
@@ -15648,21 +15631,31 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <button class="ubee-native-selection-row" data-speed="express" type="button"><span class="ubee-native-selection-copy"><strong>優先件</strong><small>優先處理</small></span><span class="ubee-native-selection-mark" aria-hidden="true"></span></button>
 </div>
 </section>
+<section class="ubee-native-form-section" id="v2DeliveryPreferences"><div class="ubee-native-form-section-title">配送偏好（選填）</div>
+<div class="v2-preference-grid">
+<label><input data-ubee-delivery-pref="" type="checkbox" value="call_before_arrival"/>抵達前聯絡</label>
+<label><input data-ubee-delivery-pref="" type="checkbox" value="no_doorbell"/>不按門鈴</label>
+<label><input data-ubee-delivery-pref="" type="checkbox" value="leave_reception"/>可放管理室</label>
+<label><input data-ubee-delivery-pref="" type="checkbox" value="keep_warm"/>需要保溫</label>
+<label><input data-ubee-delivery-pref="" type="checkbox" value="keep_dry"/>不可淋雨</label>
+</div>
+</section>
 <div class="flow-status" id="flowOptionsStatus"></div>
 </div>
-<div class="ubee-native-flow-actionbar"><button class="flow-secondary" data-go="task" type="button">上一步</button><button class="flow-primary" id="flowOptionsNext" type="button">下一步：確認任務</button></div>
+<div class="ubee-native-flow-actionbar"><button class="flow-secondary" data-go="task" type="button">上一步</button><button class="flow-primary" id="flowOptionsNext" type="button">下一步：確認下單</button></div>
 </section>
 
 <section class="flow-page" data-page="confirm" id="flowPageConfirm">
 <header class="flow-header">
 <button aria-label="返回" class="flow-back-btn" data-go="options" type="button">‹</button>
 <div class="flow-title-wrap"><div class="flow-title">確認下單</div></div>
-<span></span>
+<button type="button" class="v2-bell" data-v2-notify aria-label="通知"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4"/></svg></button>
 </header>
 <div class="flow-progress" data-progress="3"></div>
 <div class="flow-scroll ubee-native-create-scroll ubee-native-checkout-scroll">
+<div class="v2-page-heading"><h1>確認下單</h1><p>核對任務資訊與正式估價。</p></div>
 <div id="flowSummaryList"></div>
-<details class="rc4-summary-details" id="flowQuoteBreakdown" hidden><summary>正式估價明細</summary><div id="flowQuoteBreakdownRows"></div></details><p class="rc4-route-meta" id="flowRouteMeta" role="status">正在計算路線與費用</p><div class="rc4-payment-row">付款方式 <strong>現金</strong></div>
+<details class="rc4-summary-details" id="flowQuoteBreakdown" open hidden><summary>正式估價明細</summary><div id="flowQuoteBreakdownRows"></div></details><p class="rc4-route-meta" id="flowRouteMeta" role="status">正在計算路線與費用</p><div class="rc4-payment-row">付款方式 <strong>現金</strong></div>
 
 <label class="ubee-native-consent-row"><input id="flowAgree" type="checkbox"/><span><strong>我已確認任務資訊與付款方式</strong><small><span id="scheme3ConsentCopy">同意以現金付款，並接受 iUBee 服務條款與隱私權政策。</span></small></span></label>
 
@@ -15706,7 +15699,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-progress" data-progress="0"></div>
 <div class="flow-scroll">
 <div class="flow-card">
-<div class="flow-form-group"><label class="flow-label" for="flowDetailAddress">完整地址</label><input class="flow-input" id="flowDetailAddress" maxlength="240" readonly=""/></div>
+<div class="flow-form-group"><label class="flow-label" for="flowDetailAddress">完整地址</label><input class="flow-input" id="flowDetailAddress" maxlength="240" readonly=""/><button type="button" class="flow-text-link" data-go="search">更換地址</button></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailNote">門牌、樓層及補充說明</label><input class="flow-input" id="flowDetailNote" maxlength="160" placeholder="例如：12號3樓、店名、管理室或入口說明"/></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailName" id="flowDetailNameLabel">聯絡人姓名 <span class="flow-required">＊</span></label><input class="flow-input" id="flowDetailName" maxlength="60" placeholder="取件聯絡人或收件人"/></div>
 <div class="flow-form-group"><label class="flow-label" for="flowDetailPhone" id="flowDetailPhoneLabel">聯絡電話 <span class="flow-required">＊</span></label><input class="flow-input" id="flowDetailPhone" inputmode="tel" maxlength="20" placeholder="09xxxxxxxx"/><div class="flow-detail-actions"><button class="flow-small-btn" id="flowUseProfileName" type="button">帶入本人姓名</button><button class="flow-small-btn" id="flowUseOtherPhone" type="button">使用另一端電話</button></div></div>
@@ -15778,7 +15771,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <div class="flow-scroll ubee-customer-active-scroll">
 <section class="ubee-native-active-summary" id="step5LiveStatusPanel" aria-live="polite">
 <div class="ubee-native-active-summary-top">
-<div id="ubeeOrderWaitingRC4" hidden aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 120 120"><g fill="none" stroke="#eab308"><circle cx="60" cy="60" r="18" opacity=".75"/><circle cx="60" cy="60" r="34" opacity=".45"/><circle cx="60" cy="60" r="51" opacity=".25"/></g><g class="rc4-radar-sweep"><path d="M60 60L60 9A51 51 0 0 1 111 60Z" fill="#facc15" opacity=".22"/><path d="M60 60H111" stroke="#eab308" stroke-width="2"/></g><g aria-hidden="true"><circle class="rc4-radar-dot rc4-radar-dot-1" cx="86" cy="38" r="2.8"/><circle class="rc4-radar-dot rc4-radar-dot-2" cx="86" cy="83" r="3.0"/><circle class="rc4-radar-dot rc4-radar-dot-3" cx="41" cy="92" r="2.5"/><circle class="rc4-radar-dot rc4-radar-dot-4" cx="26" cy="46" r="2.8"/></g><circle cx="60" cy="60" r="7" fill="#facc15"/></svg></div>
 <div class="ubee-native-active-eta">
 <div class="ubee-native-active-primary-label" id="step5LiveStatusLabel">目前狀態</div>
 <div class="ubee-native-active-primary" id="step5LiveStatusPrimary">同步中</div>
@@ -15787,7 +15779,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 <strong id="step5LiveStatusTitle">任務狀態更新中</strong>
 <span id="step5LiveStatusMeta">系統正在讀取最新任務資訊</span>
 </div>
-<p id="ubeeRC4HF1RadarLegend">光點為動畫示意，非實際小U位置或人數。</p>
 <p id="ubeeRC4OfflineHint">目前連線中斷，以上為最後已知狀態。</p>
 <div class="ubee-native-active-kicker"><span>訂單編號</span><strong id="orderNo">-</strong></div>
 </div>
@@ -15797,11 +15788,9 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 </div>
 </section>
 
-<section id="ubeeCustomerProgressCard" class="ubee-customer-progress-card ubee-segmented-live-progress-v2" aria-label="任務進度">
+<section id="ubeeCustomerProgressCard" class="ubee-customer-progress-card v2-timeline-card" aria-label="任務進度">
   <div class="ubee-customer-progress-head"><strong>目前進度</strong><span id="ubeeCustomerProgressText">系統同步中</span></div>
-  <div id="ubeeCustomerProgressTrack" class="ubee-customer-segmented-progress" role="progressbar" aria-label="任務即時進度" aria-valuemin="0" aria-valuemax="5" aria-valuenow="1">
-    <i></i><i></i><i></i><i></i><i></i>
-  </div>
+  <ol id="ubeeCustomerProgressTrack" class="v2-timeline" aria-label="任務即時進度"></ol>
   <div class="ubee-customer-progress-stage-meta" id="ubeeCustomerProgressStageMeta">正在讀取任務狀態</div>
 </section>
 <div class="customer-tracking-health-card ubee-native-health-row" id="customerTrackingHealthCard">
@@ -15925,7 +15914,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     },
     helper:{
       pickupLabel:'任務起點',pickupEmpty:'小U需要先去哪裡？',pickupMeta:'填寫現場聯絡人與電話',
-      dropoffLabel:'任務完成地點',dropoffEmpty:'需要完成在哪裡？',dropoffMeta:'若同地點也可選擇相同地址',
+      dropoffLabel:'任務完成地點',dropoffEmpty:'需要完成在哪裡？',dropoffMeta:'若在同一地點完成，請選擇同地點完成模式',
       next:'下一步：描述任務需求'
     },
     drive:{
@@ -15946,6 +15935,86 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     storeContext:null
   };
 
+  let v2PickupPrefillAllowed=true,v2LocationRequest=null,v2LocationGeneration=0;
+  let v2PreviewGeneration=0,v2PreviewTimer=null,v2PreviewSignature='',v2PreviewResult=null;
+  function v2AddressOpen(){return state.page==='home'&&$('flowPageHome').classList.contains('active')&&$('flowPageHome').classList.contains('ubee-rc32-form-open');}
+  function v2FreshLocation(){const r=customerV2ResolvedPickupLocation;return customerAutoLocationEnabled()&&r&&r.epoch===customerLocationEpoch&&Date.now()-r.resolvedAt<120000?r.point:null;}
+  function v2ApplyPickup(point){
+    state.pickup={...point};state.storeContext=null;
+    if(state.service==='queue')state.dropoff={...state.pickup,label:'現場完成',_autoQueue:true};
+    syncSinglePointTask();syncLegacy();updateHome();scheduleQuickDraft();
+    status('flowHomeStatus','');
+  }
+  function v2TryAutoPickup(){
+    if(!v2AddressOpen()||!state.userSelectedService||!v2PickupPrefillAllowed||state.pickup||!customerAutoLocationEnabled())return;
+    const point=v2FreshLocation();
+    if(point){v2ApplyPickup(point);return;}
+    if(v2LocationRequest)return;
+    // Initial gate may already be running; no duplicate GPS request.
+    const generation=v2LocationGeneration;
+    v2LocationRequest=Promise.resolve(customerInitialLocationGateSettled?refreshCustomerCurrentLocation():ensureCustomerInitialLocationGate()).then(()=>{
+      if(generation!==v2LocationGeneration)return;
+      const p=v2FreshLocation();
+      if(p&&v2AddressOpen()&&v2PickupPrefillAllowed&&!state.pickup)v2ApplyPickup(p);
+      else if(v2AddressOpen()&&!state.pickup)$('v2LocationHint').textContent='未取得完整地址，請重新定位或點選取件地點。';
+    }).catch(()=>{}).finally(()=>{v2LocationRequest=null;});
+  }
+  window.addEventListener('iubee:v2-location-resolved',()=>{
+    const p=v2FreshLocation();if(p&&v2AddressOpen()&&state.userSelectedService&&v2PickupPrefillAllowed&&!state.pickup)v2ApplyPickup(p);
+  });
+  async function v2UsePickup(){
+    const btn=$('v2UsePickupLocation');if(btn.disabled)return;
+    if(!customerAutoLocationEnabled()){openAddress('pickup');return;}
+    if(state.pickup){
+      const ask=window.showUBeeCustomerNativeConfirm;
+      if(typeof ask!=='function'||!await ask('更換目前位置','將以最新定位更換起點，原門牌與聯絡資訊不會沿用。',{confirmText:'重新定位',cancelText:'取消'}))return;
+    }
+    const service=state.service,previous=state.pickup,gen=++v2LocationGeneration;
+    v2PickupPrefillAllowed=false;btn.disabled=true;btn.textContent='定位中…';
+    try{
+      await refreshCustomerCurrentLocation();
+      if(gen!==v2LocationGeneration||!v2AddressOpen()||state.service!==service||state.pickup!==previous)return;
+      const point=v2FreshLocation();if(point)v2ApplyPickup(point);
+      else status('flowHomeStatus','無法取得完整地址，請點選地點手動選擇。',true);
+    }finally{btn.disabled=false;btn.textContent='帶入目前位置';}
+  }
+  function v2SwapAddresses(){
+    if(!v2AddressOpen()||state.service==='queue'||(state.service==='helper'&&state.singlePointTask))return;
+    ++v2LocationGeneration;v2PickupPrefillAllowed=false;
+    [state.pickup,state.dropoff]=[state.dropoff,state.pickup];state.storeContext=null;
+    syncLegacy();updateHome();scheduleQuickDraft();status('flowHomeStatus','');
+  }
+  function v2RoutePreview(){
+    const dist=$('v2RouteDistance'),duration=$('v2RouteDuration');if(!dist||!duration)return;
+    const single=state.service==='queue'||(state.service==='helper'&&state.singlePointTask);
+    const p=state.pickup,d=state.dropoff,d2=state.dropoff2;
+    const norm=a=>String(a?.address||'').replace(/\s+/g,'').toLowerCase();
+    const signature=JSON.stringify([state.service,single,...[p,d,d2].map(a=>a?[a.address,a.placeId,a.lat,a.lng]:null)]);
+    if(signature!==v2PreviewSignature){v2PreviewSignature=signature;++v2PreviewGeneration;clearTimeout(v2PreviewTimer);v2PreviewResult=null;}
+    const show=(a,b)=>{dist.textContent=a;duration.textContent=b;};
+    if(single){show('現場任務','不需配送');return;}
+    if(!p?.address||!d?.address){show('待填地址','待填地址');return;}
+    if(norm(p)===norm(d)||(d2&&[p,d].some(a=>norm(a)===norm(d2)))){show('請確認地址','—');return;}
+    if(!v2AddressOpen())return;
+    if(v2PreviewResult){show(...v2PreviewResult);return;}
+    show('估算中…','估算中…');clearTimeout(v2PreviewTimer);
+    const gen=++v2PreviewGeneration;
+    v2PreviewTimer=setTimeout(async()=>{
+      try{
+        const response=await customerTimedJsonResponse('/api/map-route',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({
+          pickup:p.address,pickupAddress:p.address,pickupPlaceId:p.placeId||'',pickupLat:p.lat,pickupLng:p.lng,
+          dropoff:d.address,dropoffAddress:d.address,dropoffPlaceId:d.placeId||'',dropoffLat:d.lat,dropoffLng:d.lng,
+          dropoff2:d2?.address||'',dropoff2Address:d2?.address||'',dropoff2PlaceId:d2?.placeId||'',dropoff2Lat:d2?.lat??null,dropoff2Lng:d2?.lng??null
+        })});
+        const data=await response.json();if(!response.ok||data.success===false)throw new Error();
+        if(gen!==v2PreviewGeneration||!v2AddressOpen())return;
+        const km=data.distanceKm??(Number.isFinite(Number(data.distanceMeters))&&data.distanceMeters!=null?Number(data.distanceMeters)/1000:null);
+        const mins=data.durationMinutes??(Number.isFinite(Number(data.durationSeconds))&&data.durationSeconds!=null?Math.ceil(Number(data.durationSeconds)/60):null);
+        v2PreviewResult=[km!=null&&Number.isFinite(Number(km))?Number(km).toFixed(1)+' km':String(data.distanceText||'無法估算'),mins!=null&&Number.isFinite(Number(mins))?Math.ceil(Number(mins))+' 分鐘':String(data.durationText||'無法估算')];
+        show(...v2PreviewResult);
+      }catch(_){if(gen===v2PreviewGeneration&&v2AddressOpen())show('暫無資料','以正式估價為準');}
+    },350);
+  }
   function setLoading(show,text='系統處理中…'){$('flowLoadingText').textContent=text;$('flowLoading').classList.toggle('show',!!show)}
   function status(id,text='',error=false){const el=$(id);if(!el)return;el.textContent=text;el.classList.toggle('error',!!error)}
   function escapeHtml(value){return String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]))}
@@ -15966,7 +16035,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   function buildProgress(){
     document.querySelectorAll('#productionOrderFlow .flow-progress').forEach(bar=>{
       const active=Number(bar.dataset.progress||0);
-      bar.innerHTML=['地點','任務內容','配送設定','確認送出'].map((label,index)=>`<div class="flow-progress-item ${index===active?'active':index<active?'done':''}" data-number="${index+1}">${label}</div>`).join('');
+      bar.innerHTML=['服務地點','任務內容','執行時間','確認下單'].map((label,index)=>`<div class="flow-progress-item ${index===active?'active':index<active?'done':''}" data-number="${index+1}">${label}</div>`).join('');
     });
   }
 
@@ -15976,6 +16045,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const home=$('flowPageHome');
     if(!home)return;
     home.classList.toggle('ubee-rc32-form-open',mode==='form');
+    if(mode==='form'){v2RoutePreview();v2TryAutoPickup();}
     home.classList.toggle('ubee-service-chosen',state.userSelectedService===true);
     const scroller=home.querySelector('.flow-home-scroll');
     if(scroller)scroller.scrollTop=0;
@@ -16024,6 +16094,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
 
     if(previous==='search'&&name!=='search')invalidateAddressSearch();
     state.page=name;
+    if(name!=='home'){++v2PreviewGeneration;clearTimeout(v2PreviewTimer);}
+    for(const id of ['flowPageTask','flowPageOptions','flowPageConfirm']){$(id)?.querySelector('.flow-title')?.replaceChildren(serviceLabels[state.service]||'跑腿服務');}
     if(name==='task')renderQuickContacts();
     if(!['stores','storeDetail'].includes(name)) document.body.classList.remove('ubee-store-active');
     root.querySelectorAll('.flow-page').forEach(page=>page.classList.toggle('active',page.dataset.page===name));
@@ -16174,7 +16246,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     const categories=selected.categories?.length?selected.categories:['其他'];
     if(!categories.includes(state.serviceCategory))state.serviceCategory=categories[0];
     const paint=(id,items,current)=>{
-      $(id).innerHTML=items.map((item,index)=>`<button type="button" class="quick-choice" data-choice-index="${index}" aria-pressed="${index===current?'true':'false'}">${escapeHtml(customerTaskCategoryDisplay(item))}</button>`).join('');
+      $(id).innerHTML=`<select class="flow-select v2-classification-select" aria-labelledby="${id==='flowTypeChoices'?'flowTypeLabel':'flowCategoryLabel'}">${items.map((item,index)=>`<option value="${index}"${index===current?' selected':''}>${escapeHtml(customerTaskCategoryDisplay(item))}</option>`).join('')}</select>`;
     };
     paint('flowTypeChoices',list.map(item=>item.title),state.serviceTypeIndex);
     paint('flowCategoryChoices',categories,categories.indexOf(state.serviceCategory));
@@ -16183,7 +16255,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowSelectedServiceLabel').textContent=`${serviceLabels[state.service]}${selected.title!==serviceLabels[state.service]?'・'+selected.title:''}${categories.length===1?'｜'+customerTaskCategoryDisplay(categories[0]):''}`;
     if(!state.taskName)state.taskName=selected.title||serviceLabels[state.service];
     
-    if(focusKind){const host=$(focusKind==='type'?'flowTypeChoices':'flowCategoryChoices');host.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});}
+    if(focusKind){const host=$(focusKind==='type'?'flowTypeChoices':'flowCategoryChoices');host.querySelector('select')?.focus({preventScroll:true});}
     return selected;
   }
   function chooseTaskClassification(kind,index){
@@ -16348,12 +16420,12 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     // Single state source: display-only summary on form and address hint.
     if($('ubeeRC32SelectedService'))$('ubeeRC32SelectedService').textContent=serviceLabels[state.service]||serviceLabels.send;
 
-    if($('flowPickupLabel')) $('flowPickupLabel').textContent=copy.pickupLabel;
-    if($('flowDropoffLabel')) $('flowDropoffLabel').textContent=copy.dropoffLabel;
+    if($('flowPickupLabel')) $('flowPickupLabel').textContent=copy.pickupLabel+(p?._autoGps?'・目前位置':'');
+    if($('flowDropoffLabel')) $('flowDropoffLabel').textContent=copy.dropoffLabel+(d?._autoGps?'・目前位置':'');
 
     $('flowPickupText').textContent=p?.address||copy.pickupEmpty;
     $('flowPickupMeta').textContent=p
-      ? `${p.contactName||''} ${p.phone||''}`.trim()||`${copy.pickupLabel}資訊已填寫`
+      ? [p.addressDetail,[p.contactName,p.phone].filter(Boolean).join('・')].filter(Boolean).join('｜')||'點選補充門牌與聯絡資訊'
       : copy.pickupMeta;
 
     const queueAuto=state.service==='queue'&&d?._autoQueue;
@@ -16368,33 +16440,37 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       : helperSingle
         ? '此任務不需要另外前往送達地點'
         : d
-          ? `${d.contactName||''} ${d.phone||''}`.trim()||`${copy.dropoffLabel}資訊已填寫`
+          ? [d.addressDetail,[d.contactName,d.phone].filter(Boolean).join('・')].filter(Boolean).join('｜')||'點選補充門牌與聯絡資訊'
           : copy.dropoffMeta;
 
     const multiStopAvailable=state.service!=='queue'&&!(state.service==='helper'&&state.singlePointTask===true);
     $('quickHelperMode').hidden=state.service!=='helper';
+    $('v2DeliveryPreferences').hidden=!['send','pickup','buy'].includes(state.service);
+    if($('v2DeliveryPreferences').hidden)$('v2DeliveryPreferences').querySelectorAll('input').forEach(el=>el.checked=false);
     $('flowDropoffButton').hidden=!multiStopAvailable;
     const dropoff2Button=$('flowDropoff2Button');
-    if(dropoff2Button)dropoff2Button.hidden=!multiStopAvailable;
-    if($('flowDropoff2Text'))$('flowDropoff2Text').textContent=d2?.address||'新增第二站（選填）';
-    if($('flowDropoff2Meta'))$('flowDropoff2Meta').textContent=d2
-      ? (state.service==='drive'?'已加入第二停靠點・固定 NT$150':'已加入第二送達點・依距離階梯計價')
-      : (state.service==='drive'?'第二停靠點固定 NT$150':'第二站依距離計價・上限30公里');
+    if(dropoff2Button){dropoff2Button.hidden=!multiStopAvailable;dropoff2Button.classList.toggle('v2-second-filled',!!d2);}
+    $('v2SwapAddresses').hidden=!multiStopAvailable;
+    $('v2LocationHint').textContent=p?._autoGps?'已帶入目前位置。點選地址可補充門牌、聯絡人與電話。':'可使用目前位置，或點選地址補充門牌、聯絡人與電話。';
+    v2RoutePreview();
+    if($('flowDropoff2Text'))$('flowDropoff2Text').textContent=d2?.address||(state.service==='drive'?'＋ 新增第二停靠點':'＋ 新增第二送達點');
+    if($('flowDropoff2Meta'))$('flowDropoff2Meta').textContent=d2?(d2.addressDetail||'點選修改第二站資訊'):'';
     if($('flowClearDropoff2'))$('flowClearDropoff2').hidden=!multiStopAvailable||!d2;
 
 
-    $('flowHomeNext').textContent='下一步：任務與聯絡資訊';
+    $('flowHomeNext').textContent='下一步：任務內容';
     const preview=$('flowTaskPreview');
     const previewTaskNote=state.service==='helper'?buildHelperTaskNote(state.taskNote,state.helperDetails):state.taskNote;
     if(previewTaskNote){
-      preview.classList.add('show');
+      preview.hidden=false;preview.classList.add('show');
       $('flowTaskPreviewText').textContent=`${serviceLabels[state.service]}｜${state.taskName||selectedServiceDefinition().title}｜${previewTaskNote}`;
     }else{
-      preview.classList.remove('show');
+      preview.hidden=true;preview.classList.remove('show');
     }
   }
 
   function openAddress(target){
+    if(target==='pickup'){v2PickupPrefillAllowed=false;++v2LocationGeneration;}
     invalidateAddressSearch();
     state.addressTarget=target;
     state.searchItems=[];
@@ -16412,6 +16488,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     setQuickAddressTab('saved');
     showPage('search');
     loadAddresses();
+    if(state[target]?.address){openDetail(state[target]);return;}
     setTimeout(()=>$('flowAddressSearch').focus(),80);
   }
 
@@ -16674,6 +16751,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     if(state.service==='queue'&&state.pickup){state.dropoff={...state.pickup,label:'現場完成',_autoQueue:true};state.dropoff2=null;}
     syncSinglePointTask();
     const norm=value=>String(value||'').trim().replace(/\s+/g,'').toLowerCase();
+    if(quickTargets().includes('dropoff')&&state.pickup?.address&&state.dropoff?.address&&norm(state.pickup.address)===norm(state.dropoff.address))return false;
     if(state.dropoff2&&[state.pickup,state.dropoff].some(a=>norm(a?.address)===norm(state.dropoff2.address)))return false;
     return quickTargets().every(key=>Boolean(state[key]?.address))&&Boolean(state.pickup?.address&&state.dropoff?.address);
   }
@@ -16821,6 +16899,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     try{
       const group=serviceLabels?.[d.serviceGroup]?String(d.serviceGroup):'send';
       state.service=group;
+      v2PickupPrefillAllowed=false;++v2LocationGeneration;
+      $('v2DeliveryPreferences').querySelectorAll('input').forEach(el=>el.checked=Array.isArray(d.deliveryPreferences)&&d.deliveryPreferences.includes(el.value));
       root.querySelectorAll('.flow-service-tab').forEach(btn=>{
         const active=btn.dataset.service===group;
         btn.classList.toggle('active',active);
@@ -17078,11 +17158,12 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
             ...(d2?[['送達點 2 聯絡',[d2.contactName,d2.phone||d.phone].filter(Boolean).join('・')||'沿用送達點 1','task']]:[])
           ];
     const taskValue=`${state.taskName||def.title||serviceLabels[state.service]}${state.serviceCategory&&state.serviceCategory!=='其他'?`｜${customerTaskCategoryDisplay(state.serviceCategory)}`:''}${summaryTaskNote?`\n${customerTaskNoteDisplay(summaryTaskNote,{serviceGroup:state.service})}`:''}`;
+    const preferenceText=[...document.querySelectorAll('[data-ubee-delivery-pref]:checked')].map(el=>el.parentElement.textContent.trim()).join('、');
     const optionValue=`${timingLabel()}${state.service==='queue'?`\n預估排隊 ${state.queueMinutes} 分鐘`:state.service==='helper'?`\n預估處理 ${state.taskMinutes} 分鐘`:''}`;
     const rowsHtml=rows=>rows.map(([label,value,target])=>`<button class="ubee-native-checkout-row" type="button" data-summary-go="${escapeHtml(target)}"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><span class="ubee-native-checkout-chevron" aria-hidden="true">›</span></button>`).join('');
     const deliveryRows=['send','pickup','buy','helper'].includes(state.service)?[['物品大小',({small:'小型',medium:'中型',large:'大型'})[state.itemSize]||state.itemSize,'task'],['搬上樓需求',({none:'不需要',elevator:'有電梯',no_elevator:'需要走樓梯'})[state.upstairs]||state.upstairs,'task']]:[];
     const vehicleRows=state.service==='drive'?[['車輛資料',[state.driveVehicle.plate,state.driveVehicle.makeModel,state.driveVehicle.color,state.driveVehicle.transmission==='manual'?'手排':'自排',state.driveVehicle.conditionNote].filter(Boolean).join('・'),'task']]:[];
-    $('flowSummaryList').innerHTML=`<section class="ubee-native-checkout-list rc4-summary-list"><div class="rc4-summary-service">${escapeHtml(serviceLabels[state.service]||def.title||'任務')}</div>${rowsHtml([...routeRows,['任務內容',taskValue,'task'],['執行設定',optionValue,'options'],...(state.advancePayment>0?[['預估代墊金額','NT$'+state.advancePayment,'task']]:[])])}<details class="rc4-summary-details"><summary>完整任務資訊</summary>${rowsHtml([...contactRows,...deliveryRows,...vehicleRows,...serviceExtrasDisplay(),...(state.service==='buy'?[['商品明細',purchaseDisplayRows(state.purchaseDetails),'task']]:[])])}</details></section>`;
+    $('flowSummaryList').innerHTML=`<section class="ubee-native-checkout-list rc4-summary-list"><div class="rc4-summary-service">${escapeHtml(serviceLabels[state.service]||def.title||'任務')}</div>${rowsHtml([...routeRows,['任務內容',taskValue,'task'],['執行設定',optionValue,'options'],...(preferenceText?[['配送偏好',preferenceText,'options']]:[]),...(state.advancePayment>0?[['預估代墊金額','NT$'+state.advancePayment,'task']]:[])])}<details class="rc4-summary-details" open><summary>完整任務資訊</summary>${rowsHtml([...contactRows,...deliveryRows,...vehicleRows,...serviceExtrasDisplay(),...(state.service==='buy'?[['商品明細',purchaseDisplayRows(state.purchaseDetails),'task']]:[])])}</details></section>`;
 
   }
 
@@ -17110,7 +17191,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
     $('flowRetryQuote').classList.add('hidden');
     status('flowConfirmStatus','');
     $('flowConfirmActionPrice').textContent='—';
-    $('flowQuoteBreakdown').hidden=true;$('flowQuoteBreakdown').open=false;$('flowQuoteBreakdownRows').replaceChildren();$('flowQuoteBreakdownRows').dataset.quoteId='';
+    $('flowQuoteBreakdown').hidden=true;$('flowQuoteBreakdown').open=true;$('flowQuoteBreakdownRows').replaceChildren();$('flowQuoteBreakdownRows').dataset.quoteId='';
     $('flowRouteMeta').textContent='正在取得正式估價';
     showPage('confirm');
     setLoading(true,'正在取得 iUBee 正式估價…');
@@ -17128,6 +17209,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
         return;
       }
       const priceText=`NT$${Math.round(total)}`;
+      $('flowConfirmActionPrice').previousElementSibling.textContent=quote.pricingPolicy==='scheme3_actual_v1'?'預估應付上限':'正式估價';
       $('flowConfirmActionPrice').textContent=priceText;
       $('flowQuoteBreakdown').hidden=$('flowQuoteBreakdownRows').dataset.quoteId!==String(quote.quoteId||'');
       $('flowSubmitOrder').disabled=false;
@@ -17224,6 +17306,8 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   function resetNewTask(clearLegacy=true){
+    $('v2DeliveryPreferences').querySelectorAll('input').forEach(el=>el.checked=false);
+    ++v2LocationGeneration;v2PickupPrefillAllowed=true;v2PreviewSignature='';++v2PreviewGeneration;clearTimeout(v2PreviewTimer);
     // RC6 removed legacy wallet global.
     Object.assign(state,{page:'home',service:'send',userSelectedService:false,serviceTypeIndex:0,serviceCategory:'',pickup:null,dropoff:null,dropoff2:null,addressTarget:'pickup',selectedAddress:null,quickAddressTab:'saved',taskName:'',taskNote:'',serviceExtras:{},purchaseDetails:emptyPurchaseDetails(),helperDetails:{reportMode:'none',handoffMode:'none'},driveVehicle:{plate:'',makeModel:'',color:'',transmission:'automatic',conditionNote:''},singlePointTask:false,itemSize:'small',upstairs:'none',advancePayment:0,queueMinutes:30,taskMinutes:30,timing:'immediate',scheduleGoal:'pickup_at',scheduledDate:'',scheduledTime:'',flexibleDate:'',flexibleStart:'',flexibleEnd:'',speed:'standard',storeContext:null});
     if(clearLegacy){['pickup','pickupAddressNote','pickupContact','pickupPhone','dropoff','dropoffAddressNote','dropoffContact','dropoffPhone','dropoff2','dropoff2AddressNote','dropoff2Contact','dropoff2Phone','taskItemName','note','item'].forEach(id=>{const el=$(id);if(el)el.value=''});['advancePayment','queueMinutes','taskMinutes'].forEach(id=>{const el=$(id);if(el)el.value=id==='advancePayment'?'0':id==='taskMinutes'?'30':''});try{pickupLat=pickupLng=dropoffLat=dropoffLng=dropoff2Lat=dropoff2Lng=null;pickupPlaceId=dropoffPlaceId=dropoff2PlaceId='';lastRouteData=null;lastQuoteData=null;lastEstimatedTotal=0;/* HF3: 初始化／切換服務不可刪除持久草稿；捨棄與成功建單才調用 UBeeEnhancements.clearDraft()。 */}catch(_){ }}
@@ -17905,15 +17989,6 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       const btn=event.target.closest('[data-service]');
       if(btn)void selectCustomerService(btn.dataset.service);
     });
-    root.querySelectorAll('[data-home-service]').forEach(button=>button.addEventListener('click',()=>{
-      void selectCustomerService(button.dataset.homeService);
-    }));
-    // 「開始下單」不能略過六大服務；首頁直接滾至既有的唯一服務選單。
-    $('ubeeRC32BannerStart')?.addEventListener('click',()=>{
-      setHomeMode('discovery');
-      const target=$('flowServiceTabs');
-      if(target){try{target.scrollIntoView({block:'center',behavior:'smooth'})}catch(_){target.scrollIntoView()}}
-    });
     // 返回首頁與更換服務都只回到首頁原有的六大服務；不再跳至第二套選擇頁。
     $('ubeeRC32FormBack').addEventListener('click',()=>setHomeMode('discovery'));
     $('ubeeRC32ChangeService').addEventListener('click',()=>{
@@ -17925,16 +18000,19 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       if(window.UBeePrimaryNavigation?.open) window.UBeePrimaryNavigation.open(target,{source:'home-scenario'});
 
     }));
+    $('v2SwapAddresses').addEventListener('click',v2SwapAddresses);
+    $('v2UsePickupLocation').addEventListener('click',()=>void v2UsePickup());
+    root.querySelectorAll('[data-v2-notify]').forEach(btn=>btn.addEventListener('click',()=>{if(state.submitting||submitAuthInProgress)return;if(state.page==='task')collectTask();if(state.page==='options')captureQuickTiming();syncLegacy(true);scheduleQuickDraft();window.UBeePrimaryNavigation?.open('notify',{source:'v2-header'});}));
     $('flowPickupButton').addEventListener('click',()=>openAddress('pickup'));$('flowDropoffButton').addEventListener('click',()=>openAddress('dropoff'));$('flowDropoff2Button')?.addEventListener('click',()=>openAddress('dropoff2'));$('flowClearDropoff2')?.addEventListener('click',()=>{state.dropoff2=null;syncLegacy();updateHome();try{if(typeof invalidateRoute==='function')invalidateRoute();if(typeof invalidateQuote==='function')invalidateQuote();}catch(_){ }});
     $('flowHomeNext').addEventListener('click',()=>{
-      if(!validateQuickRoute()){status('flowHomeStatus','請先選擇完整任務地點，第二站不得與起點或第一站相同。',true);return;}
+      if(!validateQuickRoute()){status('flowHomeStatus','請填寫完整任務地點；取件、送達及第二站地址不得相同。',true);return;}
       status('flowHomeStatus','');syncServiceSelectors();showPage('task');
     });
     $('quickContactRows').addEventListener('input',event=>{const el=event.target;const key=el.dataset.quickContact,field=el.dataset.field;if(!quickTargets().includes(key)||!['contactName','phone'].includes(field)||!state[key])return;state[key][field]=el.value;if(state.service==='queue')state.dropoff={...state.pickup,label:'現場完成',_autoQueue:true};el.removeAttribute('aria-invalid');status('flowTaskStatus','');scheduleQuickDraft(); });
     $('quickCopyContact').addEventListener('click',()=>{if(!state.pickup||!state.dropoff)return;state.dropoff.contactName=state.pickup.contactName||'';state.dropoff.phone=state.pickup.phone||'';renderQuickContacts();status('flowTaskStatus','');scheduleQuickDraft(); });
     $('flowEditTaskButton').addEventListener('click',()=>{syncServiceSelectors();showPage('task')});
     root.querySelectorAll('[data-go]').forEach(btn=>btn.addEventListener('click',()=>showPage(btn.dataset.go)));
-    for(const [id,kind] of [['flowTypeChoices','type'],['flowCategoryChoices','category']])$(id).addEventListener('click',event=>{const button=event.target.closest('[data-choice-index]');if(button)chooseTaskClassification(kind,Number(button.dataset.choiceIndex));});
+    for(const [id,kind] of [['flowTypeChoices','type'],['flowCategoryChoices','category']])$(id).addEventListener('change',event=>{if(event.target.matches('select.v2-classification-select'))chooseTaskClassification(kind,Number(event.target.value));});
     for(const id of ['flowPageTask','flowPageOptions'])$(id)?.addEventListener('input',event=>{if(event.target.matches('input,textarea,select'))scheduleQuickDraft();});
     $('flowDurationQuick')?.addEventListener('click',event=>{const button=event.target.closest('[data-duration-minutes]');if(!button||!['queue','helper'].includes(state.service))return;const input=$(state.service==='queue'?'flowQueueMinutes':'flowTaskMinutes');input.value=button.dataset.durationMinutes;input.dispatchEvent(new Event('input',{bubbles:true}));syncDurationQuick();});
     for(const id of ['flowQueueMinutes','flowTaskMinutes'])$(id)?.addEventListener('input',syncDurationQuick);
@@ -18729,12 +18807,30 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
       finally{button.disabled=false;}
     };
   };
+  function renderV2Timeline(track,order,status){
+    const drive=isCustomerDriveOrder(order),service=customerLifecycleService(order);
+    const single=service==='queue'||(service==='helper'&&Boolean(order.singlePointTask));
+    const stages=[
+      ['等待確認現金單',['pending_payment']],
+      ['正在媒合小U',['pending_dispatch','pending_schedule','merchant_pending']],
+      ['小U已承接任務',['scheduled_reserved','scheduled_confirmed','accepted','going_to_pickup','heading_to_pickup']],
+      [drive?'抵達車輛所在地':service==='buy'?'抵達購買地點':single?'抵達任務地點':'抵達取件地點',['arrived_pickup']],
+      [drive?'代駕已開始':service==='buy'?'完成採買':single?'正在執行任務':'已完成取件',['picked_up']],
+      ...(!single?[[drive?'代駕進行中':'正在配送',['going_to_dropoff','heading_to_dropoff']],[drive?'抵達代駕目的地':'抵達送達點',['arrived_dropoff']]]:[['現場任務結束',['going_to_dropoff','heading_to_dropoff','arrived_dropoff']]]),
+      [(order.scheme3SettlementState==='pending_customer'?'等待結案確認':order.scheme3SettlementState==='authorized'?'已確認結案金額':'結案處理'),[]],['任務已完成',['completed','done']]
+    ];
+    const settlementReady=order.pricingPolicy==='scheme3_actual_v1'&&['pending_customer','authorized'].includes(order.scheme3SettlementState)&&!TERMINAL.has(status);
+    const index=settlementReady?stages.length-2:stages.findIndex(row=>row[1].includes(status));
+    // Only current server status drives the timeline. No invented timestamps or rider events.
+    if(index<0){track.innerHTML=`<li class="v2-timeline-current"><span>•</span><div><strong>${escapeHtml(['cancelled','canceled'].includes(status)?'任務已取消':'任務狀態同步中')}</strong></div></li>`;return;}
+    track.innerHTML=stages.map(([label],i)=>`<li class="${i===index?'v2-timeline-current':i<index?'v2-timeline-done':'v2-timeline-future'}"${i===index?' aria-current="step"':''}><span>${i+1}</span><div><strong>${escapeHtml(label)}</strong></div></li>`).join('');
+  }
   function renderProgress(order){
     const data=order || (typeof currentOrderData!=='undefined'?currentOrderData:null) || {};
     const track=byId('ubeeCustomerProgressTrack');
     if(!track)return;
     const status=statusOf(data);
-    renderSegmentedProgress(track,status);
+    renderV2Timeline(track,data,status);
     let settlementCard=byId('scheme3ActiveSettlement');
     if(data.pricingPolicy==='scheme3_actual_v1'&&!settlementCard){
       settlementCard=document.createElement('section');settlementCard.id='scheme3ActiveSettlement';settlementCard.className='ubee-native-detail-group';track.parentElement.appendChild(settlementCard);
@@ -19229,9 +19325,7 @@ body.ubee-helper-task-active .flow-helper-structured{display:block;}
   }
 
   /* 首頁不再顯示舊式步驟列；進入填單後才顯示流程進度。 */
-  #productionOrderFlow #flowPageHome > .flow-progress{
-    display:none !important;
-  }
+  
 
   /* 通知權限改由「我的 → 設定」管理，不阻擋客人開始下單。 */
   #productionOrderFlow #ubeeCustomerPushCardHome,
@@ -20699,9 +20793,7 @@ window.addEventListener('pageshow',()=>setActive(document.body?.dataset.ubeePrim
   font-size:14px!important;
 }
 
-#productionOrderFlow #flowPageHome > .flow-progress{
-  display:none!important;
-}
+
 
 #productionOrderFlow #flowPageHome .flow-home-scroll{
   display:block!important;
@@ -21809,63 +21901,6 @@ body:not(.flow-active) .app select,
 }
 </style>
 
-<style id="ubeeCustomerRC32NativeCleanHome">
-/* RC3.2. One visible service selector, one checkout, one state machine. */
-#productionOrderFlow #flowPageHome{background:#f7f8fa!important}
-#productionOrderFlow #flowPageHome .flow-header.home{background:white!important;border-bottom:1px solid #f0f0f2!important}
-#productionOrderFlow #flowPageHome .flow-home-scroll{display:block!important;padding:13px 14px var(--ubee-flow-home-bottom-space)!important;scroll-behavior:auto!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-discovery{display:block!important}
-#productionOrderFlow #flowPageHome .flow-card#ubeeRC32Form{display:none!important}
-#productionOrderFlow #flowPageHome.ubee-rc32-form-open .ubee-rc32-discovery{display:none!important}
-#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-card#ubeeRC32Form{display:block!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner{position:relative;overflow:hidden;isolation:isolate;min-height:206px;padding:18px 19px;background:linear-gradient(126deg,#ffdf52 0%,#ffcf2d 72%,#ffbe18 100%);border-radius:22px;color:#141414;box-shadow:0 5px 16px rgba(132,102,26,.09)}
-#productionOrderFlow #flowPageHome .ubee-rc32-brandline{font-size:11px;font-weight:900;letter-spacing:.3px;color:#584613}
-#productionOrderFlow #flowPageHome .ubee-rc32-watermark{position:absolute;right:8px;bottom:-49px;font-size:218px;font-weight:1000;line-height:1;color:#8e680c;opacity:.105;pointer-events:none;z-index:0}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner h2{position:relative;margin:20px 0 9px;font-size:27px!important;letter-spacing:-.8px;font-weight:1000!important;line-height:1.25;color:#171717!important;z-index:1}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner h2 em{font-style:normal}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner p{position:relative;margin:0 0 12px;font-size:12px!important;line-height:1.5;font-weight:720;color:#594c24!important;z-index:1}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner-cta{position:relative;z-index:1;display:inline-flex;align-items:center;gap:12px;padding:10px 14px;min-height:39px;border:0;border-radius:999px;background:#191919;color:#fff;font-size:12px;font-weight:900;cursor:pointer}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner-cta span{font-size:18px;line-height:12px}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head{display:flex;align-items:baseline;justify-content:space-between;margin:21px 1px 12px;gap:10px}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head h3{font-size:18px!important;font-weight:1000!important;letter-spacing:-.3px;color:#191919!important;margin:0!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head span{font-size:11px;color:#969ba3;font-weight:750}
-/* iUBee Customer V1.7.0 RC6.3 HF1 — Active Production Home Native Text Tabs.
-   Replaces the old image/icon tiles rather than overlaying a duplicate selector. */
-#productionOrderFlow #flowPageHome .ubee-rc32-discovery{background:#ffffff!important;border:1px solid #e9eaed!important;border-radius:19px!important;padding:13px 13px 17px!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:0!important;margin:0 0 4px!important;padding:0!important;border:0!important;border-bottom:1px solid #eceef1!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;overflow:visible!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab{position:relative;display:flex!important;flex-direction:row!important;align-items:center!important;justify-content:center!important;gap:0!important;width:100%!important;min-width:0!important;min-height:56px!important;margin:0!important;padding:14px 1px 16px!important;border:0!important;border-radius:0!important;background:#fff!important;box-shadow:none!important;color:#92969c!important;cursor:pointer!important;-webkit-appearance:none!important;appearance:none!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{display:block!important;font-size:15px!important;color:#92969c!important;font-weight:850!important;line-height:1.35!important;white-space:nowrap!important;letter-spacing:-.2px!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab.active .flow-service-label{color:#111!important;font-weight:950!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab.active::after{content:""!important;display:block!important;position:absolute!important;left:50%!important;bottom:0!important;width:30px!important;height:4px!important;transform:translateX(-50%)!important;border-radius:999px!important;background:#f4bd00!important;pointer-events:none!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab:focus-visible{outline:2px solid #171717!important;outline-offset:-2px!important;z-index:1;}
-@media(max-width:359px){#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{font-size:14px!important;}}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenarios{display:grid;gap:9px}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario{display:flex;align-items:center;gap:12px;text-align:left;width:100%;min-height:76px;padding:12px 14px;border:1px solid #e9edf0!important;border-radius:17px!important;background:#fff!important;box-shadow:0 3px 10px rgba(0,0,0,.03)!important;cursor:pointer}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-icon{flex:0 0 48px;width:48px;height:48px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:#fff1e2;color:#cc772a}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-icon svg{width:24px;height:24px}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-package{background:#e5f6ed;color:#30a36e}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-send{background:#eaf2ff;color:#367ac3}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-copy{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-copy strong{font-size:14px!important;font-weight:950!important;color:#171717!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-scenario-copy small{font-size:11px!important;line-height:1.4;color:#8c939a!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-chevron{font-size:24px;color:#748394}
-#productionOrderFlow #flowPageHome .ubee-rc32-discovery .flow-home-store-shortcut{display:flex!important;width:100%!important;margin:14px 0 0!important;background:#fff!important;border:1px solid #e9edf0!important;border-radius:16px!important;box-shadow:none!important}
-#productionOrderFlow #flowPageHome .flow-home-active-task-card{margin:0 0 12px!important;background:#fffdf0!important;border:1px solid #eacf6b!important}
-#productionOrderFlow #flowPageHome .flow-card#ubeeRC32Form{margin:0!important;padding:13px 14px!important;background:#fff!important;border:1px solid #ededed!important;border-radius:18px!important;scroll-margin-top:12px!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-form-header{margin:0 0 12px;padding:0;border:0}
-#productionOrderFlow #flowPageHome .ubee-rc32-back{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 4px;border:0;background:transparent;color:#4d5159;font-size:25px;cursor:pointer}
-#productionOrderFlow #flowPageHome .ubee-rc32-back span{font-size:12px;font-weight:750}
-
-#productionOrderFlow #flowPageHome .ubee-rc32-form-selection{display:flex;align-items:center;gap:9px;padding:10px 12px;border:1px solid #e6e7e9;border-radius:12px;background:#fff;margin-bottom:0}
-#productionOrderFlow #flowPageHome .ubee-rc32-form-selection span{font-size:12px;font-weight:750;color:#757a80}
-#productionOrderFlow #flowPageHome .ubee-rc32-form-selection strong{font-size:15px;color:#181818;flex:1;font-weight:950}
-#productionOrderFlow #flowPageHome .ubee-rc32-form-selection button{border-radius:10px;background:#fff;border:1px solid #e4e5e7;padding:8px 12px;min-height:39px;color:#333;font-size:12px;font-weight:850;cursor:pointer}
-
-#productionOrderFlow #flowPageHome .flow-route-card{margin-top:10px!important}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner-cta:focus-visible,#productionOrderFlow #flowPageHome .flow-service-tab:focus-visible,#productionOrderFlow #flowPageHome .ubee-rc32-scenario:focus-visible,#productionOrderFlow #flowPageHome .ubee-rc32-back:focus-visible,#productionOrderFlow #flowPageHome #ubeeRC32ChangeService:focus-visible{outline:3px solid #161616!important;outline-offset:3px}
-@media(max-width:359px){#productionOrderFlow #flowPageHome .flow-home-scroll{padding-left:10px!important;padding-right:10px!important}#productionOrderFlow #flowPageHome .ubee-rc32-banner h2{font-size:25px!important}}
-@media(prefers-reduced-motion:reduce){#productionOrderFlow #flowPageHome *{scroll-behavior:auto!important;transition:none!important}}
-</style>
 <style id="ubee-customer-v17-four-tab-rc1">
 /* Four navigational destinations; original single checkout engine, orders data and guest session are preserved. */
 body > #ubeePersistentBottomNav{grid-template-columns:repeat(4,minmax(0,1fr))!important;}
@@ -21875,10 +21910,6 @@ body > #ubeePersistentBottomNav > button.active{color:#d69e00!important;}
 body > #ubeePersistentBottomNav > button.active::before{background:#f4bd00!important;}
 body > #ubeePersistentBottomNav #flowNavHome .ubee-home-brand-icon{width:23px!important;height:23px!important;flex:0 0 23px!important;background:transparent!important;}
 body > #ubeePersistentBottomNav #flowNavHome .ubee-home-brand-icon .ubee-nav-line{width:23px!important;height:23px!important;stroke:currentColor!important;stroke-width:1.9!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner,
-#productionOrderFlow #flowPageHome .ubee-rc32-scenarios{display:none!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head:has(+.ubee-rc32-scenarios){display:none!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head:first-of-type{margin-top:6px!important;}
 #productionOrderFlow #flowPageHome .ubee-v17-order-brand{font-size:14px;font-weight:780;color:#777;letter-spacing:0;}
 #productionOrderFlow .ubee-v17-page{display:none;flex-direction:column;background:#f7f8fa!important;}
 #productionOrderFlow .ubee-v17-page.active{display:flex!important;}
@@ -21969,9 +22000,7 @@ body > #ubeePersistentBottomNav{grid-template-columns:repeat(4,minmax(0,1fr))!im
 body > #ubeePersistentBottomNav #flowNavHome .ubee-home-brand-icon{width:23px!important;height:23px!important;flex:0 0 23px!important;border-radius:0!important;background:transparent!important;color:inherit!important;}
 body > #ubeePersistentBottomNav #flowNavHome::before{display:block!important;content:""!important;}
 body > #ubeePersistentBottomNav > button.active{color:#b18700!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-banner,#productionOrderFlow #flowPageHome .ubee-rc32-scenarios{display:none!important;}
 
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head{margin-top:10px!important;}
 #productionOrderFlow .ubee-v17-page{display:none;flex-direction:column;background:#f7f8fa!important;}
 #productionOrderFlow .ubee-v17-page.active{display:flex!important;}
 #productionOrderFlow .ubee-v17-hero-button{min-height:46px;border:0;border-radius:12px;padding:10px 20px;background:#FACC15;color:#111;font-size:15px!important;font-weight:900;cursor:pointer;}
@@ -21979,19 +22008,6 @@ body > #ubeePersistentBottomNav > button.active{color:#b18700!important;}
 #productionOrderFlow .ubee-v17-top strong{font-size:22px;font-weight:900;}
 #productionOrderFlow .ubee-v17-scroll{flex:1;overflow-y:auto;overscroll-behavior-y:contain;padding:15px 15px calc(24px + env(safe-area-inset-bottom))!important;}
 #productionOrderFlow #flowPageMyV17 .ubee-v17-list-head:first-of-type{margin-top:12px;}
-</style>
-<style id="ubee-v17-rc2-inline-checkout">
-/* A single direct-use homepage: one service selector and existing checkout form; no second engine. */
-#productionOrderFlow #flowPageHome .ubee-rc32-discovery,
-#productionOrderFlow #flowPageHome.ubee-rc32-form-open .ubee-rc32-discovery{display:block!important;}
-#productionOrderFlow #flowPageHome .flow-card#ubeeRC32Form,
-#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-card#ubeeRC32Form{display:block!important;}
-#productionOrderFlow #flowPageHome #ubeeRC32Form{margin-top:16px!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-form-header .ubee-rc32-back,
-#productionOrderFlow #flowPageHome #ubeeRC32ChangeService{display:none!important;}
-#productionOrderFlow #flowPageHome .flow-service-tabs{margin-bottom:4px!important;}
-#productionOrderFlow #flowPageHome .ubee-rc32-section-head h3{font-size:19px!important;}
-
 </style>
 <style id="ubee-v17-rc3-native-my-style">
 /* iUBee Customer V1.7.0 RC3: My native UI; scoped to new pages only. */
@@ -22094,5 +22110,136 @@ submit.addEventListener('click',async()=>{if(submit.disabled)return;submit.disab
 </style>
 <section id="ubeeOrderTransitionRC4" hidden tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="ubeeOrderTransitionTitleRC4" aria-describedby="ubeeOrderTransitionTextRC4">
 <div class="rc4-spinner" aria-hidden="true"></div><div role="status" aria-live="polite" aria-atomic="true"><h2 id="ubeeOrderTransitionTitleRC4">正在建立任務…</h2><p id="ubeeOrderTransitionTextRC4">請勿重複下單</p></div></section>
+<style id="iubee-customer-v2-prototype-ui">
+/* V2.0 approved iUBee prototype: yellow/white/gray, no visual map. */
+#productionOrderFlow{--v2-ink:#172333;--v2-yellow:#ffce36;--v2-bg:#f4f6f8;--v2-border:#e6e9ee;--v2-muted:#687383;color:var(--v2-ink)}
+#productionOrderFlow .flow-shell,#productionOrderFlow .flow-page,#productionOrderFlow .flow-scroll{background:var(--v2-bg)!important}
+#productionOrderFlow .flow-header{background:#fff!important;border-bottom:1px solid var(--v2-border)!important;min-height:58px!important;gap:12px!important}
+#productionOrderFlow .flow-header .flow-title{font-size:18px!important;font-weight:900!important;color:var(--v2-ink)!important}
+#productionOrderFlow #flowPageTask .flow-subtitle,#productionOrderFlow #flowPageOptions .flow-subtitle,#productionOrderFlow #flowPageConfirm .flow-subtitle{display:none!important}
+#productionOrderFlow .v2-bell{display:grid!important;place-items:center;border:0;background:none;color:var(--v2-ink);width:44px;height:44px;flex:none;padding:10px;cursor:pointer}
+#productionOrderFlow .v2-bell svg{width:23px;height:23px}
+#productionOrderFlow #flowPageHome .v2-home-header{background:var(--v2-yellow)!important;border:0!important;padding-inline:18px!important}
+#productionOrderFlow #flowPageHome .v2-home-header .flow-brand{flex:1;color:var(--v2-ink)!important;font-weight:950!important;font-size:25px!important}
+#productionOrderFlow #flowPageHome .v2-address-back,#productionOrderFlow #flowPageHome .v2-address-title{display:none!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .v2-home-header{background:#fff!important;border-bottom:1px solid var(--v2-border)!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .v2-address-back{display:grid!important;place-items:center}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .v2-address-title{display:block!important;flex:1;font-size:19px;font-weight:900}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-brand{display:none!important}
+#productionOrderFlow #flowPageHome .flow-home-scroll{display:block!important;padding:0 0 24px!important;overflow-y:auto!important;flex:1!important;min-height:0!important}
+#productionOrderFlow #flowPageHome .ubee-rc32-discovery{display:block!important;margin:0!important;padding:0 15px 24px!important;border:0!important;background:none!important}
+#productionOrderFlow #flowPageHome #ubeeRC32Form,#productionOrderFlow #flowPageHome>.ubee-address-step-actions,#productionOrderFlow #flowPageHome>.flow-progress{display:none!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .ubee-rc32-discovery{display:none!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open #ubeeRC32Form{display:block!important;padding:0 16px 14px!important;margin:0!important;background:transparent!important;box-shadow:none!important;border:0!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open>.ubee-address-step-actions{display:flex!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open>.flow-progress{display:grid!important}
+#productionOrderFlow .v2-hero{background:var(--v2-yellow);border-radius:0 0 28px 28px;margin:0 -15px -12px;padding:16px 20px 32px;color:var(--v2-ink)}
+#productionOrderFlow #flowPageHome .v2-hero .flow-city-btn{display:flex!important;align-items:center;justify-content:flex-start;gap:8px!important;background:transparent!important;border:0!important;padding:0!important;min-height:38px;max-width:100%!important;font-size:14px!important;font-weight:750!important;color:var(--v2-ink)!important}
+#productionOrderFlow #flowPageHome .v2-hero .flow-city-label{max-width:100%!important;color:var(--v2-ink)!important}
+#productionOrderFlow .v2-hero h1{font-size:29px!important;line-height:1.35;letter-spacing:-.6px;font-weight:950!important;margin:10px 0 4px;color:var(--v2-ink)!important}
+#productionOrderFlow .v2-hero p{margin:0;color:#745b24;font-size:14px}
+#productionOrderFlow .v2-services,#productionOrderFlow .v2-estimate,#productionOrderFlow .v2-location-card,#productionOrderFlow .v2-route-info{background:#fff;border:1px solid var(--v2-border);border-radius:19px;padding:17px;margin:0 0 14px;box-shadow:none}
+#productionOrderFlow .v2-services{position:relative;margin-top:-2px}
+#productionOrderFlow .v2-services h2,#productionOrderFlow .v2-route-info h3{font-size:17px;font-weight:900;margin:0 0 14px;color:var(--v2-ink)}
+#productionOrderFlow #flowPageHome .flow-service-tabs{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:10px!important;margin:0!important;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab{display:flex!important;flex-direction:column!important;align-items:center!important;justify-content:center!important;gap:7px!important;background:#f4f6f8!important;border:1px solid transparent!important;border-radius:13px!important;min-height:114px!important;width:100%!important;padding:12px 2px!important;color:var(--v2-ink)!important;box-shadow:none!important;margin:0!important}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab::after,#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab::before{content:none!important}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab svg{width:29px!important;height:29px!important;color:#89681c!important;display:block!important}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{font-size:15px!important;font-weight:900!important;color:var(--v2-ink)!important;white-space:nowrap}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab small{font-size:11px;color:var(--v2-muted);line-height:1.3;white-space:normal}
+#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-tab:active{border-color:#e0be47!important;background:#fff6d8!important}
+#productionOrderFlow .v2-estimate{display:flex;align-items:center;text-decoration:none;color:var(--v2-ink);gap:14px;min-height:76px}
+#productionOrderFlow .v2-estimate svg{width:25px;height:25px;flex:none}
+#productionOrderFlow .v2-estimate span{flex:1;display:flex;flex-direction:column;gap:5px}
+#productionOrderFlow .v2-estimate strong{font-size:16px}
+#productionOrderFlow .v2-estimate small{color:var(--v2-muted);font-size:12px}
+#productionOrderFlow .v2-estimate b{font-size:25px;font-weight:400}
+#productionOrderFlow #flowHomeActiveTaskCard:not([hidden]){position:relative;margin:14px 0!important}
+#productionOrderFlow .flow-progress{background:var(--v2-bg)!important;border:0!important;display:grid;gap:5px;padding:14px 16px 9px!important}
+#productionOrderFlow .flow-progress-item{flex-direction:column!important;gap:7px!important;color:var(--v2-muted)!important;font-size:11px!important;font-weight:800!important;line-height:1.2}
+#productionOrderFlow .flow-progress-item::before{width:100%!important;height:4px!important;flex:0 0 4px!important;border-radius:99px!important}
+#productionOrderFlow .flow-progress-item.active{color:#89681c!important}
+#productionOrderFlow .v2-page-heading{margin:7px 0 17px;padding:0!important;color:var(--v2-ink)}
+#productionOrderFlow .v2-page-heading h1{font-size:25px;font-weight:950;line-height:1.3;margin:0 0 6px}
+#productionOrderFlow .v2-page-heading p{font-size:14px;line-height:1.5;margin:0;color:var(--v2-muted)}
+#productionOrderFlow .v2-change-service{border:0;background:transparent;color:#89681c;font-weight:800;padding:8px 0;cursor:pointer}
+#productionOrderFlow #flowPageHome .flow-route-card{position:relative;display:block!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important;background:transparent!important}
+#productionOrderFlow #flowPageHome .flow-route-card::before{content:none!important}
+#productionOrderFlow #flowPageHome .flow-address-button{width:100%;min-height:88px!important;display:grid;grid-template-columns:12px minmax(0,1fr) 12px!important;align-items:center;gap:11px!important;padding:13px 0!important;margin:0!important;text-align:left;background:transparent!important;border:0!important;border-bottom:1px solid var(--v2-border)!important;border-radius:0!important;box-shadow:none!important}
+#productionOrderFlow #flowPageHome .flow-address-button[hidden],#productionOrderFlow #flowPageHome .v2-swap[hidden]{display:none!important}
+#productionOrderFlow #flowPageHome #flowPickupButton,#productionOrderFlow #flowPageHome #flowDropoffButton{width:calc(100% - 52px)}
+#productionOrderFlow #flowPageHome .flow-address-dot{background:#49a976!important;box-shadow:0 0 0 4px #e7f4eb!important;width:9px!important;height:9px!important;margin:0!important}
+#productionOrderFlow #flowPageHome .flow-address-dot.drop{background:#e5a43b!important;box-shadow:0 0 0 4px #fff0d5!important}
+#productionOrderFlow #flowPageHome .flow-address-text{min-width:0!important}
+#productionOrderFlow #flowPageHome .flow-address-text small{font-size:12px!important;color:var(--v2-muted)!important;font-weight:500!important}
+#productionOrderFlow #flowPageHome .flow-address-text strong{white-space:normal!important;overflow-wrap:anywhere!important;font-size:16px!important;line-height:1.4!important;font-weight:850!important;color:var(--v2-ink)!important}
+#productionOrderFlow #flowPageHome .flow-address-text em{font-size:12px!important;color:var(--v2-muted)!important;white-space:normal!important;line-height:1.5!important;font-style:normal!important}
+#productionOrderFlow .v2-swap{position:absolute;right:0;top:50px;display:flex;flex-direction:column;align-items:center;gap:3px;background:none;border:0;color:#89681c;padding:0;cursor:pointer;width:47px}
+#productionOrderFlow .v2-swap span{border:1px solid #eddfab;background:#fff8dd;border-radius:50%;font-size:26px;width:44px;height:44px;display:grid;place-items:center}
+#productionOrderFlow .v2-swap small{font-size:11px}
+#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled){min-height:50px!important;display:block!important}
+#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled)[hidden]{display:none!important}
+#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) .flow-address-dot,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) small,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) em,#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) .flow-address-arrow{display:none!important}
+#productionOrderFlow #flowPageHome #flowDropoff2Button:not(.v2-second-filled) strong{color:#89681c!important}
+#productionOrderFlow .v2-location-tip{display:flex;gap:10px;background:#f4f7f9;padding:13px;border-radius:13px;color:var(--v2-muted);font-size:12px;line-height:1.6;margin-top:12px}
+#productionOrderFlow .v2-location-tip svg{width:20px;height:20px;flex:none}
+#productionOrderFlow .v2-location-tip button{display:block;background:none;border:0;font-weight:850;color:#89681c;padding:7px 0 0;cursor:pointer}
+#productionOrderFlow .v2-route-info>div{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#productionOrderFlow .v2-route-info span{font-size:12px;color:var(--v2-muted);display:flex;flex-direction:column;gap:6px}
+#productionOrderFlow .v2-route-info strong{font-size:16px;color:var(--v2-ink);font-weight:850}
+#productionOrderFlow .ubee-native-create-scroll{padding:0 16px 16px!important}
+#productionOrderFlow .ubee-native-form-section{background:#fff!important;border:1px solid var(--v2-border)!important;border-radius:19px!important;padding:16px!important;margin:0 0 14px!important;box-shadow:none!important}
+#productionOrderFlow .ubee-native-form-section-title{font-size:17px!important;font-weight:900!important;color:var(--v2-ink)!important;padding:0!important;margin-bottom:13px!important}
+#productionOrderFlow .ubee-native-form-list{background:transparent!important;border:0!important;box-shadow:none!important;padding:0!important}
+#productionOrderFlow .ubee-native-form-row:not(.flow-requirement-check){display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:7px!important;padding:9px 0!important;border:0!important}
+#productionOrderFlow .ubee-native-form-row>span:first-child{font-size:14px!important;font-weight:750!important;color:var(--v2-ink)!important}
+#productionOrderFlow .flow-input,#productionOrderFlow .flow-select,#productionOrderFlow .flow-textarea,#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger{background:#f4f6f8!important;border:1px solid var(--v2-border)!important;border-radius:12px!important;padding:12px!important;min-height:47px!important;width:100%!important;text-align:left!important;font-size:15px!important;color:var(--v2-ink)!important;box-shadow:none!important}
+#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger .ubee-native-picker-trigger-value{text-align:left!important}
+#productionOrderFlow .ubee-native-form-row>.ubee-native-picker-trigger{justify-content:space-between!important}
+#productionOrderFlow .flow-textarea{min-height:100px!important}
+#productionOrderFlow #flowTypeChoices,#productionOrderFlow #flowCategoryChoices{display:block!important}
+#productionOrderFlow .ubee-native-selection-list{display:grid!important;gap:9px!important;border:0!important;background:transparent!important}
+#productionOrderFlow .ubee-native-selection-row{border:1px solid var(--v2-border)!important;border-radius:12px!important;padding:14px!important;background:white!important;min-height:68px!important;margin:0!important}
+#productionOrderFlow .ubee-native-selection-row.active{border:1.5px solid #c6a440!important;background:#fff7d8!important}
+#productionOrderFlow .ubee-native-selection-copy strong{color:var(--v2-ink)!important;font-size:16px!important}
+#productionOrderFlow .ubee-native-selection-copy small{color:var(--v2-muted)!important}
+#productionOrderFlow .ubee-native-selection-mark{display:none!important}
+#productionOrderFlow .ubee-address-step-actions,#productionOrderFlow .ubee-native-flow-actionbar,#productionOrderFlow .ubee-native-checkout-actionbar{background:white!important;border-top:1px solid var(--v2-border)!important;padding:12px 15px calc(12px + env(safe-area-inset-bottom))!important;gap:8px!important;flex:none!important}
+#productionOrderFlow .flow-primary{background:var(--v2-yellow)!important;color:var(--v2-ink)!important;border:0!important;border-radius:14px!important;font-size:17px!important;font-weight:900!important;min-height:52px!important;box-shadow:none!important;margin:0!important}
+#productionOrderFlow .flow-primary:disabled{opacity:.55!important}
+#productionOrderFlow .ubee-native-flow-actionbar>.flow-secondary{display:none!important}
+#productionOrderFlow #flowPageConfirm .rc4-summary-list,#productionOrderFlow #flowQuoteBreakdown,#productionOrderFlow .rc4-payment-row,#productionOrderFlow .ubee-native-consent-row{background:white!important;border:1px solid var(--v2-border)!important;border-radius:18px!important;padding:14px!important;margin:0 0 14px!important}
+#productionOrderFlow #flowPageConfirm .ubee-native-checkout-row{padding:13px 0!important;gap:8px!important;border-color:var(--v2-border)!important}
+#productionOrderFlow #flowPageConfirm .ubee-native-checkout-row strong{color:var(--v2-ink)!important;white-space:pre-wrap!important;overflow-wrap:anywhere!important}
+#productionOrderFlow #step5LiveStatusPanel{background:#fff3c2!important;border:0!important;border-radius:19px!important;padding:18px!important;color:var(--v2-ink)!important}
+#productionOrderFlow #step5LiveStatusPrimary{color:var(--v2-ink)!important}
+
+#productionOrderFlow .v2-timeline-card{display:block!important;background:#fff!important;border:1px solid var(--v2-border)!important;border-radius:19px!important;padding:17px!important;margin:12px 0!important}
+#productionOrderFlow .v2-timeline{list-style:none;padding:0!important;margin:13px 0!important;display:grid;gap:0}
+#productionOrderFlow .v2-timeline li{display:flex;gap:12px;align-items:flex-start;min-height:47px;position:relative;color:#a1a8af;font-size:14px}
+#productionOrderFlow .v2-timeline li:not(:last-child)::after{content:"";position:absolute;left:13px;top:27px;bottom:0;width:1px;background:#dce0e4}
+#productionOrderFlow .v2-timeline li>span{width:27px;height:27px;display:grid;place-items:center;background:#e9edf0;border-radius:50%;font-weight:850;flex:none}
+#productionOrderFlow .v2-timeline li>div{padding-top:4px}
+#productionOrderFlow .v2-timeline li.v2-timeline-current{color:var(--v2-ink)}
+#productionOrderFlow .v2-timeline li.v2-timeline-current>span{background:var(--v2-yellow);color:#89681c;box-shadow:0 0 0 4px #fff5d8}
+#productionOrderFlow .v2-timeline li.v2-timeline-done{color:var(--v2-ink)}
+#productionOrderFlow .v2-timeline li.v2-timeline-done>span{background:#f7e5a4;color:#89681c}
+#productionOrderFlow:has(.flow-page.active:is(#flowPageTask,#flowPageOptions,#flowPageConfirm,#flowPageSearch,#flowPageDetail)),#productionOrderFlow:has(#flowPageHome.active.ubee-rc32-form-open){--ubee-flow-page-bottom:0px}
+body:has(#productionOrderFlow .flow-page.active:is(#flowPageTask,#flowPageOptions,#flowPageConfirm,#flowPageSearch,#flowPageDetail))>#ubeePersistentBottomNav,body:has(#productionOrderFlow #flowPageHome.active.ubee-rc32-form-open)>#ubeePersistentBottomNav{display:none!important}
+#productionOrderFlow button:focus-visible,#productionOrderFlow a:focus-visible{outline:2px solid #89681c!important;outline-offset:2px}
+@media(max-width:359px){#productionOrderFlow #flowPageHome .flow-service-tabs{gap:6px!important}#productionOrderFlow #flowPageHome .flow-service-tabs .flow-service-label{font-size:13px!important}#productionOrderFlow .v2-services{padding:12px}#productionOrderFlow .v2-hero h1{font-size:26px!important}}
+
+#productionOrderFlow #flowPageHome .v2-home-header{display:flex!important;align-items:center!important;justify-content:space-between!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-home-scroll{padding-bottom:12px!important}
+#productionOrderFlow #flowPageHome.ubee-rc32-form-open .flow-route-card:has(.v2-swap[hidden]) #flowPickupButton{width:100%!important}
+#productionOrderFlow .v2-page-heading .v2-change-service{display:none}
+#productionOrderFlow #flowPageHome .v2-hero .flow-city-icon{width:21px;height:21px}
+#productionOrderFlow #flowPageHome #flowHomeNext{width:100%!important}
+#productionOrderFlow #flowPageHome #ubeeRC32Form .flow-status{margin:10px 0}
+#productionOrderFlow .v2-preference-grid{display:flex;flex-wrap:wrap;gap:8px}
+#productionOrderFlow .v2-preference-grid label{position:relative;display:inline-flex;align-items:center;min-height:42px;padding:9px 11px;border:1px solid var(--v2-border);border-radius:12px;background:#fff;color:var(--v2-ink);font-size:13px;font-weight:750;cursor:pointer}
+#productionOrderFlow .v2-preference-grid label:has(input:checked){background:#fff7d8;border-color:#c6a440}
+#productionOrderFlow .v2-preference-grid input{width:14px;height:14px;accent-color:#b89232;margin:0 5px 0 0}
+</style>
 </body>
 </html>
